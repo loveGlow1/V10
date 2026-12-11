@@ -4,8 +4,8 @@
 #
 #   git clone -b claude/gpu-open-models https://github.com/loveGlow1/V10 && bash V10/gpu/setup.sh
 #
-# Downloads about 375 GB of open model weights (needs a 500 GB disk); on a fast
-# link, 30–60 minutes. HunyuanVideo (+42 GB) only with GPU_ENABLE_HUNYUAN=1.
+# Downloads about 420 GB of open model weights (needs a 500 GB disk); on a fast
+# link, 30–60 minutes. GPU_ENABLE_HUNYUAN=0 in qs-gpu.env skips HunyuanVideo (42 GB).
 # Prints the GPU_ENGINE_TOKEN to set on the app at the end.
 set -euo pipefail
 
@@ -33,7 +33,7 @@ fi
 # Weights, ahead of the first job so nobody waits on a download.
 export HF_HUB_ENABLE_HF_TRANSFER=1
 REPOS="Wan-AI/Wan2.2-T2V-A14B-Diffusers Wan-AI/Wan2.2-I2V-A14B-Diffusers Lightricks/LTX-Video Qwen/Qwen-Image black-forest-labs/FLUX.1-schnell"
-grep -q '^GPU_ENABLE_HUNYUAN=1' "$APP/qs-gpu.env" 2>/dev/null && REPOS="$REPOS hunyuanvideo-community/HunyuanVideo"
+grep -q '^GPU_ENABLE_HUNYUAN=0' "$APP/qs-gpu.env" 2>/dev/null || REPOS="$REPOS hunyuanvideo-community/HunyuanVideo"
 for repo in $REPOS; do
   echo "== $repo"
   case "$repo" in

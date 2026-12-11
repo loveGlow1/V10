@@ -319,14 +319,14 @@ class ImageIn(BaseModel):
 def health() -> dict:
     gpu = torch.cuda.get_device_name(0) if torch.cuda.is_available() else None
     waiting = sum(1 for j in JOBS.values() if j["status"] == "running")
-    video = ["wan", "ltx"] + (["hunyuan"] if os.environ.get("GPU_ENABLE_HUNYUAN") == "1" else [])
+    video = ["wan", "ltx"] + (["hunyuan"] if os.environ.get("GPU_ENABLE_HUNYUAN") != "0" else [])
     return {"ok": True, "gpu": gpu, "video": video, "image": ["qwen", "flux"], "on_gpu": PIPES.on_gpu, "queued": waiting}
 
 
 @app.post("/v1/video", dependencies=[Depends(auth)])
 def submit_video(body: VideoIn) -> dict:
-    if body.model == "hunyuan" and os.environ.get("GPU_ENABLE_HUNYUAN") != "1":
-        # Not downloaded on this box (42 GB); the app hands the scene to its next engine.
+    if body.model == "hunyuan" and os.environ.get("GPU_ENABLE_HUNYUAN") == "0":
+        # Turned off on this box; the app hands the scene to its next engine.
         raise HTTPException(400, "HunyuanVideo is not installed on this box.")
     if body.model == "hunyuan" and body.image_url:
         raise HTTPException(400, "HunyuanVideo here is text-to-video only.")
