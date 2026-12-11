@@ -23,6 +23,8 @@
  * whatever is missing (generated scenes, voice lines) and the final MP4. */
 
 import Link from "next/link";
+
+import SimpleEdit from "./SimpleEdit";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
@@ -137,6 +139,24 @@ export default function VideoEditor({ id }: { id: string }) {
   /* The AI agent that answers — the same choice as the workspace's picker,
      remembered on this device. */
   const agents = useMemo(() => callableModels().filter((m) => isModelAvailable(m)), []);
+  /* Simple (the default): preview, scenes and one box to ask for a change.
+     Advanced: the full desk — library, inspector, timeline. Remembered. */
+  const [advanced, setAdvancedRaw] = useState(false);
+  useEffect(() => {
+    try {
+      setAdvancedRaw(window.localStorage.getItem("qs-editor-advanced") === "1");
+    } catch {
+      /* Private window: simple. */
+    }
+  }, []);
+  const setAdvanced = (on: boolean) => {
+    setAdvancedRaw(on);
+    try {
+      window.localStorage.setItem("qs-editor-advanced", on ? "1" : "0");
+    } catch {
+      /* Not remembered. */
+    }
+  };
   const [agent, setAgentRaw] = useState("auto");
   useEffect(() => {
     try {
@@ -738,7 +758,12 @@ export default function VideoEditor({ id }: { id: string }) {
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
         <button onClick={undo} disabled={!past.length} aria-label="Undo" title="Undo (⌘Z)" className={chip}><Undo2 className="h-3.5 w-3.5" /></button>
         <button onClick={redo} disabled={!future.length} aria-label="Redo" title="Redo (⇧⌘Z)" className={chip}><Redo2 className="h-3.5 w-3.5" /></button>
-        <button onClick={() => setLibraryTab("settings")} disabled={!draft} className={chip}><SlidersHorizontal className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Settings</span></button>
+        {advanced && <button onClick={() => setLibraryTab("settings")} disabled={!draft} className={chip}><SlidersHorizontal className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Settings</span></button>}
+        {draft && (
+          <button onClick={() => setAdvanced(!advanced)} aria-pressed={advanced} className={chip} title={advanced ? "Back to the simple view" : "Library, inspector and the full timeline"}>
+            {advanced ? <Sparkles className="h-3.5 w-3.5" /> : <SlidersHorizontal className="h-3.5 w-3.5" />} <span className="hidden sm:inline">{advanced ? "Simple" : "Advanced"}</span>
+          </button>
+        )}
         <button onClick={() => void save()} disabled={!dirty || busy !== null || rendering} className={chip}>
           {busy === "save" && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Save
         </button>
@@ -807,8 +832,9 @@ export default function VideoEditor({ id }: { id: string }) {
         </div>
       ) : (
         <>
-          <div className="mt-4 flex flex-col gap-3 lg:grid lg:grid-cols-[360px_minmax(0,1fr)_340px] lg:grid-rows-[min(64vh,680px)_auto]">
+          <div className={advanced ? "mt-4 flex flex-col gap-3 lg:grid lg:grid-cols-[360px_minmax(0,1fr)_340px] lg:grid-rows-[min(64vh,680px)_auto]" : "mx-auto mt-4 flex w-full max-w-[820px] flex-col gap-3"}>
             {/* Library: what goes into the video */}
+            {advanced && (
             <section ref={libraryRef} className="order-3 flex min-h-[320px] min-w-0 scroll-mt-4 flex-col rounded-[16px] border border-line/[0.08] bg-panel p-3 lg:order-none lg:min-h-0">
               <EditorLibrary
                 tab={libraryTab}
@@ -856,6 +882,7 @@ export default function VideoEditor({ id }: { id: string }) {
                 settings={<VideoSettings plan={draft} audioAssets={assets} onChange={(next) => change(next)} />}
               />
             </section>
+            )}
 
             {/* Preview */}
             <section className="order-1 flex min-w-0 flex-col rounded-[16px] border border-line/[0.08] bg-panel p-3 lg:order-none lg:min-h-0">
@@ -877,7 +904,30 @@ export default function VideoEditor({ id }: { id: string }) {
               </div>
             </section>
 
+            {!advanced && (
+              <SimpleEdit
+                plan={draft}
+                segments={segments}
+                renders={data.renders}
+                current={current?.segment.n ?? null}
+                chat={chat}
+                ask={ask}
+                busy={busy}
+                suggestions={suggestions}
+                onAsk={setAsk}
+                onSend={(text) => void assistWith(text)}
+                onApply={(i) => void applySuggestion(i)}
+                onDismiss={(i) => setSuggestions((list) => list.filter((_, j) => j !== i))}
+                onSeek={(n) => {
+                  const seg = segments.find((s) => s.n === n);
+                  if (seg) seek(seg.start);
+                }}
+                onAdvanced={() => setAdvanced(true)}
+              />
+            )}
+
             {/* Right: the selection, or the AI editor */}
+            {advanced && (
             <aside ref={inspectRef} className="order-4 flex min-w-0 scroll-mt-4 flex-col rounded-[16px] border border-line/[0.08] bg-panel p-3 lg:order-none lg:min-h-0">
               <div className="flex gap-1 rounded-full bg-layer/[0.06] p-0.5 text-[12px]" role="tablist">
                 <button role="tab" aria-selected={rightTab === "inspect"} onClick={() => setRightTab("inspect")} className={`h-7 flex-1 rounded-full ${rightTab === "inspect" ? "bg-layer/[0.16] text-ink" : "text-muted"}`}>
@@ -992,8 +1042,10 @@ export default function VideoEditor({ id }: { id: string }) {
                 )}
               </div>
             </aside>
+            )}
 
           {/* Timeline: under all three, full width; second on a phone */}
+          {advanced && (
           <div className="order-2 min-w-0 lg:order-none lg:col-span-3">
           <Timeline
             videoId={id}
@@ -1034,12 +1086,13 @@ export default function VideoEditor({ id }: { id: string }) {
             }}
           />
           </div>
+          )}
           </div>
         </>
       )}
       {/* On a phone: the tools along the bottom, one tap from anywhere. Each
           opens its panel and brings it into view; the timeline stays put. */}
-      {draft && (
+      {draft && advanced && (
         <nav aria-label="Editing tools" className="fixed inset-x-0 bottom-0 z-40 border-t border-line/[0.08] bg-canvas/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
           <div className="mx-auto flex max-w-xl items-stretch justify-between px-1">
             {(
