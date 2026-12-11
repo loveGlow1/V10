@@ -107,3 +107,61 @@ export async function gpuImages(input: { model: GpuImageModel; prompt: string; s
   const json = (await response.json()) as { images?: unknown };
   return (Array.isArray(json.images) ? json.images : []).filter((b): b is string => typeof b === "string").map((b) => Buffer.from(b, "base64"));
 }
+
+/* ── Voice ───────────────────────────────────────────────────────────────
+ * Kokoro on the box, for the studio's voices (video/voices.ts, MiniMax's ids)
+ * that it has a close match for. The rest (German, Arabic, a male French
+ * narrator) have none and stay on MiniMax speech. */
+
+const KOKORO_VOICE: Record<string, string> = {
+  English_Graceful_Lady: "bf_emma",
+  English_Trustworth_Man: "am_michael",
+  English_expressive_narrator: "bm_fable",
+  English_CaptivatingStoryteller: "bm_george",
+  English_radiant_girl: "af_bella",
+  English_Upbeat_Woman: "af_nova",
+  English_ConfidentWoman: "af_heart",
+  English_CalmWoman: "af_sarah",
+  English_magnetic_voiced_man: "am_fenrir",
+  "English_Deep-VoicedGentleman": "am_onyx",
+  English_ManWithDeepVoice: "am_adam",
+  English_FriendlyPerson: "am_puck",
+  English_DecentYoungMan: "am_liam",
+  English_PlayfulGirl: "af_sky",
+  English_Comedian: "am_echo",
+  English_Whispering_girl: "af_nicole",
+  English_Aussie_Bloke: "bm_lewis",
+  English_WiseScholar: "bm_daniel",
+  French_FemaleAnchor: "ff_siwis",
+  Spanish_Narrator: "em_alex",
+  Spanish_ConfidentWoman: "ef_dora",
+  Portuguese_Narrator: "pm_alex",
+  Portuguese_ConfidentWoman: "pf_dora",
+  hindi_female_1_v2: "hf_alpha",
+  hindi_male_1_v2: "hm_omega",
+};
+
+/** The Kokoro voice for a studio voice, or null where there is no good match. Pure. */
+export const gpuVoiceFor = (voiceId: string): string | null => KOKORO_VOICE[voiceId] ?? null;
+
+/** One voice line from the box, as MP3 bytes, or why not. Never throws. */
+export async function gpuSpeak(input: { text: string; voiceId: string }): Promise<{ ok: true; audio: Buffer } | { ok: false; error: string }> {
+  const base = gpuBase();
+  const voice = gpuVoiceFor(input.voiceId);
+  if (!base) return { ok: false, error: "The GPU engine is not connected." };
+  if (!voice) return { ok: false, error: "The GPU engine has no voice like this one." };
+  try {
+    const response = await fetch(`${base}/v1/speech`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...auth() },
+      body: JSON.stringify({ text: input.text.slice(0, 3000), voice, speed: 1 }),
+      signal: AbortSignal.timeout(45000),
+      cache: "no-store",
+    });
+    const audio = Buffer.from(await response.arrayBuffer());
+    if (response.ok && audio.length > 0 && (response.headers.get("content-type") ?? "").includes("audio")) return { ok: true, audio };
+    return { ok: false, error: `The GPU engine could not voice this line (${response.status}).` };
+  } catch {
+    return { ok: false, error: "Could not reach the GPU engine for the voice." };
+  }
+}

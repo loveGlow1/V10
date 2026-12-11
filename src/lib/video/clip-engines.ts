@@ -253,16 +253,17 @@ export function anyClipEngine(env: Env = process.env): boolean {
   return CLIP_ENGINES.some((engine) => ENGINES[engine].configured(env));
 }
 
-/* Whether a voice line can be spoken here without n8n: MiniMax speech on
-   Runware (RUNWARE_API_KEY) or on MiniMax's own API (MINIMAX_API_KEY). */
-export const canSpeak = (env: Env = process.env) => Boolean(env.RUNWARE_API_KEY || env.MINIMAX_API_KEY);
+/* Whether a voice line can be spoken here without n8n: Kokoro on our own GPU
+   box, MiniMax speech on Runware (RUNWARE_API_KEY) or on MiniMax's own API
+   (MINIMAX_API_KEY). */
+export const canSpeak = (env: Env = process.env) => Boolean(env.RUNWARE_API_KEY || env.MINIMAX_API_KEY || gpu(env));
 
 /* Voice lines: Runware's MiniMax speech whenever it is connected (prepaid);
    otherwise on the "credit" tier the n8n route (MiniMax speech on the usage
    credit) whenever it is connected, then MiniMax's own speech API with
    MINIMAX_API_KEY, or n8n when that is all there is. */
 export function voiceDirect(env: Env = process.env, tier: Tier = tierFrom(env), n8nPaused = false): boolean {
-  if (env.RUNWARE_API_KEY) return true;
+  if (env.RUNWARE_API_KEY || gpu(env)) return true;
   if (!env.MINIMAX_API_KEY) return false;
   return n8nPaused || !(tier === "credit" && ENGINES.n8n.configured(env));
 }

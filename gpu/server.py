@@ -8,6 +8,7 @@ engines, so the clip router and the flier art chain treat it like any other:
   POST /v1/video               queue a clip     -> {"id"}
   GET  /v1/jobs/{id}           where it is      -> {"status": running|done|failed, "path"?, "error"?}
   POST /v1/image               pictures, synchronous -> {"images": [base64 PNG, ...]}
+  POST /v1/speech              a voice line -> MP3 bytes (Kokoro, on the CPU)
   GET  /files/{name}           a finished clip (unguessable name, no token)
 
 Video models (all open weights, diffusers):
@@ -17,6 +18,9 @@ Video models (all open weights, diffusers):
 Image models:
   qwen      Qwen-Image (20B): posters, layouts, and the best open lettering.
   flux      FLUX.1-schnell: fast photographic stills, 4 steps.
+Voice:
+  kokoro    Kokoro-82M: voice-overs in English, Spanish, French, Portuguese and
+            Hindi. Runs on the CPU, so a voice line never waits behind a clip.
 
 One GPU, one job at a time. Pipelines not in use are parked in CPU memory so a
 switch takes seconds, not a reload from disk.
@@ -210,6 +214,46 @@ def render_images(model: str, prompt: str, width: int, height: int, n: int, nega
     return out
 
 
+# ── Voice ─────────────────────────────────────────────────────────────────
+
+# Kokoro's voices are named <language><gender>_<name>; the first letter is the
+# language its pipeline speaks: American and British English, Spanish, French,
+# Hindi, Portuguese.
+VOICE_LANGS = set("abefhp")
+_SPEECH: dict[str, object] = {}
+_SPEECH_LOCK = threading.Lock()
+
+
+def speech_pipeline(lang: str):
+    from kokoro import KPipeline
+
+    if lang not in _SPEECH:
+        try:
+            _SPEECH[lang] = KPipeline(lang_code=lang, repo_id="hexgrad/Kokoro-82M", device="cpu")
+        except TypeError:  # an older kokoro without device/repo_id
+            _SPEECH[lang] = KPipeline(lang_code=lang)
+    return _SPEECH[lang]
+
+
+def speak(text: str, voice: str, speed: float) -> bytes:
+    import subprocess
+
+    import numpy as np
+
+    with _SPEECH_LOCK:
+        pipe = speech_pipeline(voice[0])
+        chunks = [np.asarray(audio, dtype=np.float32) for _, _, audio in pipe(text, voice=voice, speed=speed) if audio is not None]
+    if not chunks:
+        raise ValueError("Kokoro produced no audio.")
+    pcm = (np.clip(np.concatenate(chunks), -1, 1) * 32767).astype("<i2").tobytes()
+    mp3 = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "s16le", "-ar", "24000", "-ac", "1", "-i", "pipe:0",
+         "-ar", "44100", "-b:a", "128k", "-f", "mp3", "pipe:1"],
+        input=pcm, capture_output=True, check=True, timeout=120,
+    )
+    return mp3.stdout
+
+
 # ── Jobs ──────────────────────────────────────────────────────────────────
 
 JOBS: dict[str, dict] = {}
@@ -320,7 +364,7 @@ def health() -> dict:
     gpu = torch.cuda.get_device_name(0) if torch.cuda.is_available() else None
     waiting = sum(1 for j in JOBS.values() if j["status"] == "running")
     video = ["wan", "ltx"] + (["hunyuan"] if os.environ.get("GPU_ENABLE_HUNYUAN") != "0" else [])
-    return {"ok": True, "gpu": gpu, "video": video, "image": ["qwen", "flux"], "on_gpu": PIPES.on_gpu, "queued": waiting}
+    return {"ok": True, "gpu": gpu, "video": video, "voice": ["kokoro"], "image": ["qwen", "flux"], "on_gpu": PIPES.on_gpu, "queued": waiting}
 
 
 @app.post("/v1/video", dependencies=[Depends(auth)])
@@ -361,6 +405,23 @@ def make_images(body: ImageIn) -> dict:
     with GPU_LOCK:
         images = render_images(body.model, body.prompt, width, height, body.n, body.negative)
     return {"images": [base64.b64encode(b).decode() for b in images]}
+
+
+class SpeechIn(BaseModel):
+    text: str = Field(min_length=1, max_length=3000)
+    voice: str = Field(pattern=r"^[abefhp][fm]_[a-z]+$")
+    speed: float = Field(default=1.0, ge=0.5, le=2.0)
+
+
+@app.post("/v1/speech", dependencies=[Depends(auth)])
+def make_speech(body: SpeechIn):
+    from fastapi.responses import Response
+
+    try:
+        return Response(speak(body.text, body.voice, body.speed), media_type="audio/mpeg")
+    except Exception as e:
+        traceback.print_exc()
+        raise HTTPException(500, f"{type(e).__name__}: {e}"[:300])
 
 
 @app.get("/files/{name}")

@@ -15,7 +15,7 @@ mkdir -p "$APP"
 cp "$HERE/server.py" "$HERE/requirements.txt" "$APP/"
 
 sudo apt-get update -y
-sudo apt-get install -y python3-venv python3-dev ffmpeg git
+sudo apt-get install -y python3-venv python3-dev ffmpeg git espeak-ng
 
 cd "$APP"
 [ -d .venv ] || python3 -m venv .venv
@@ -46,6 +46,15 @@ for repo in $REPOS; do
   esac
   df -h ~ | tail -1
 done
+
+# The voice model (Kokoro, ~330 MB), and a first line in each language so its
+# pronunciation dictionaries are in place before anyone waits on them.
+hf download hexgrad/Kokoro-82M >/dev/null
+python - <<'PY' || echo "Voice warm-up failed; voices will load on first use."
+from server import speak
+for v in ["af_heart", "bf_emma", "ef_dora", "ff_siwis", "hf_alpha", "pf_dora"]:
+    print(v, len(speak("Hello, this is a test.", v, 1.0)), "bytes")
+PY
 
 sudo tee /etc/systemd/system/qs-gpu.service >/dev/null <<EOF
 [Unit]

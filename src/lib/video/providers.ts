@@ -23,7 +23,7 @@
 
 import { type Aspect, type ClipEngine, durationFor } from "./clip-engines";
 import { falToken, submitFal } from "./fal";
-import { type GpuVideoModel, gpuVideoStatus, submitGpuVideo } from "@/lib/gpu-engine";
+import { type GpuVideoModel, gpuConfigured, gpuSpeak, gpuVideoStatus, gpuVoiceFor, submitGpuVideo } from "@/lib/gpu-engine";
 import { runwareConfigured, runwareSpeak, runwareVideoStatus, submitReferenceVideo, submitRunwareVideo } from "@/lib/runware";
 
 export const HF_BASE = "https://api.higgsfield.ai";
@@ -204,9 +204,15 @@ export async function clipStatus(engine: ClipEngine, id: string): Promise<ClipSt
 
 export const MINIMAX_SPEECH_MODEL = "speech-2.6-hd";
 
-/** One voice line: MiniMax speech on Runware when it is connected (its
- *  prepaid credit), then MiniMax's own speech API. MP3 bytes, or why not. */
+/** One voice line: Kokoro on our own GPU box when it is connected and has a
+ *  voice like this one (open source, paid by the hour), then MiniMax speech
+ *  on Runware (its prepaid credit), then MiniMax's own speech API. MP3
+ *  bytes, or why not. */
 export async function speak(input: { text: string; voiceId: string; language: string }): Promise<{ ok: true; audio: Buffer } | { ok: false; error: string }> {
+  if (gpuConfigured() && gpuVoiceFor(input.voiceId)) {
+    const spoken = await gpuSpeak({ text: input.text, voiceId: input.voiceId });
+    if (spoken.ok || !(runwareConfigured() || process.env.MINIMAX_API_KEY)) return spoken;
+  }
   if (runwareConfigured()) {
     const spoken = await runwareSpeak({ text: input.text, voiceId: input.voiceId });
     if (spoken.ok || !process.env.MINIMAX_API_KEY) return spoken;

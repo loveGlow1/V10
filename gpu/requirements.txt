@@ -9,5 +9,8 @@ imageio-ffmpeg
 opencv-python-headless
 pillow
 huggingface_hub[cli,hf_transfer]>=0.34
+kokoro>=0.9.4
+misaki[en]>=0.9.4
+soundfile
 fastapi>=0.115
 uvicorn>=0.30
