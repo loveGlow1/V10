@@ -10,7 +10,10 @@ export type Provider =
   | 'n8n-minimax'
   | 'n8n-openai'
   | 'fal-nano-banana'
-  | 'runware-image';
+  | 'runware-image'
+  /* Our own GPU box (lib/gpu-engine.ts): Qwen-Image, the best open lettering, and FLUX.1-schnell. */
+  | 'gpu-qwen'
+  | 'gpu-flux';
 
 export type FlyerFormat = 'portrait' | 'square' | 'landscape' | 'story';
 export type Stage = 'preview' | 'final';

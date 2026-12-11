@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Installs the QuickStark GPU engine on a fresh GPU box (the Brev H200) and
+# starts it as a service on port 8000. Safe to run again.
+#
+#   git clone https://github.com/loveGlow1/V10 && bash V10/gpu/setup.sh
+#
+# Downloads about 250 GB of open model weights; on a fast link, 30–60 minutes.
+# Prints the GPU_ENGINE_TOKEN to set on the app at the end.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+APP=~/qs-gpu
+mkdir -p "$APP"
+cp "$HERE/server.py" "$HERE/requirements.txt" "$APP/"
+
+sudo apt-get update -y
+sudo apt-get install -y python3-venv python3-dev ffmpeg git
+
+cd "$APP"
+[ -d .venv ] || python3 -m venv .venv
+. .venv/bin/activate
+pip install -U pip wheel
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+pip install -r requirements.txt
+
+# The token the app sends. Kept across re-runs.
+if [ ! -f "$APP/qs-gpu.env" ]; then
+  echo "GPU_ENGINE_TOKEN=$(openssl rand -hex 32)" > "$APP/qs-gpu.env"
+  chmod 600 "$APP/qs-gpu.env"
+fi
+
+# Weights, ahead of the first job so nobody waits on a download.
+export HF_HUB_ENABLE_HF_TRANSFER=1
+for repo in \
+  Wan-AI/Wan2.2-T2V-A14B-Diffusers \
+  Wan-AI/Wan2.2-I2V-A14B-Diffusers \
+  hunyuanvideo-community/HunyuanVideo \
+  Lightricks/LTX-Video \
+  Qwen/Qwen-Image \
+  black-forest-labs/FLUX.1-schnell; do
+  echo "== $repo"
+  if [ "$repo" = "Lightricks/LTX-Video" ]; then
+    # Only the diffusers layout, not every single-file checkpoint in the repo.
+    hf download "$repo" --exclude "*.safetensors" >/dev/null
+    hf download "$repo" --include "*/*.safetensors" >/dev/null
+  else
+    hf download "$repo" >/dev/null
+  fi
+done
+
+sudo tee /etc/systemd/system/qs-gpu.service >/dev/null <<EOF
+[Unit]
+Description=QuickStark GPU engine
+After=network-online.target
+
+[Service]
+User=$USER
+WorkingDirectory=$APP
+EnvironmentFile=$APP/qs-gpu.env
+Environment=HF_HUB_ENABLE_HF_TRANSFER=1
+ExecStart=$APP/.venv/bin/uvicorn server:app --host 0.0.0.0 --port 8000 --workers 1
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+sudo systemctl daemon-reload
+sudo systemctl enable --now qs-gpu
+sudo systemctl restart qs-gpu
+
+sleep 5
+curl -fsS localhost:8000/health && echo
+echo
+echo "Done. Set these on the app (Vercel → Settings → Environment Variables):"
+echo "  GPU_ENGINE_URL=<the https address Brev gives port 8000>"
+grep GPU_ENGINE_TOKEN "$APP/qs-gpu.env" | sed 's/^/  /'

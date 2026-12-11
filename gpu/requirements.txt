@@ -1,0 +1,13 @@
+diffusers>=0.35.1
+transformers>=4.51
+accelerate>=1.6
+sentencepiece
+protobuf
+ftfy
+imageio
+imageio-ffmpeg
+opencv-python-headless
+pillow
+huggingface_hub[cli,hf_transfer]>=0.34
+fastapi>=0.115
+uvicorn>=0.30

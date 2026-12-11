@@ -14,6 +14,10 @@
  *             → gpt-image-2, then Gemini, then Ideogram 3 REALISTIC
  *   stock     (FLIER_ART=stock on the deployment) → Unsplash only
  *
+ * With our own GPU box connected (GPU_ENGINE_URL), it goes first on both:
+ * Qwen-Image for graphic art, FLUX.1-schnell for photographs — open models,
+ * paid by the hour rather than per picture.
+ *
  * and Unsplash ("splash") is the last resort on every chain, so a flier is
  * never left with a hole. The art is always asked for WITHOUT text: an image
  * model's lettering is the part of an AI flier people notice first, and the
@@ -32,7 +36,7 @@ import type { ChoiceOptions, ImageProvider, ImageSlot, Shot } from "@/lib/builde
 import type { FlyerFormat } from "./types";
 
 export type ArtStyle = "graphic" | "photo";
-export type ArtMaker = "ideogram" | "openai" | "gemini";
+export type ArtMaker = "gpu" | "ideogram" | "openai" | "gemini";
 
 export const ART_COST = 2;
 export const MAX_ART = 3;
@@ -57,8 +61,9 @@ export function artStyle(shot: string): ArtStyle {
 /** The makers to try for a picture, best first, connected only. Pure. */
 export function artChain(style: ArtStyle, env: Env = process.env): ArtMaker[] {
   if ((env.FLIER_ART ?? "").trim().toLowerCase() === "stock") return [];
-  const order: ArtMaker[] = style === "graphic" ? ["ideogram", "openai", "gemini"] : ["openai", "gemini", "ideogram"];
+  const order: ArtMaker[] = style === "graphic" ? ["gpu", "ideogram", "openai", "gemini"] : ["gpu", "openai", "gemini", "ideogram"];
   const has: Record<ArtMaker, boolean> = {
+    gpu: Boolean(/^https:\/\//.test((env.GPU_ENGINE_URL ?? "").trim()) && env.GPU_ENGINE_TOKEN),
     ideogram: Boolean(env.IDEOGRAM_API_KEY),
     openai: Boolean(env.OPENAI_API_KEY),
     gemini: Boolean(googleKey(env)),
@@ -96,6 +101,18 @@ export const isFlier = (html: string) => html.includes(FLIER_MARK);
 /* ── Making it ────────────────────────────────────────────────────────── */
 
 async function make(maker: ArtMaker, prompt: string, format: FlyerFormat, style: ArtStyle): Promise<Buffer | null> {
+  if (maker === "gpu") {
+    const { gpuImages } = await import("@/lib/gpu-engine");
+    const shape = format === "story" ? "9:16" : format === "square" ? "1:1" : format === "landscape" ? "3:2" : "2:3";
+    const [image] = await gpuImages({
+      model: style === "graphic" ? "qwen" : "flux",
+      prompt,
+      shape,
+      n: 1,
+      negative: "text, letters, words, typography, watermark, logo, signature, blurry, low resolution",
+    });
+    return image ?? null;
+  }
   if (maker === "ideogram") {
     const { generateIdeogram } = await import("./providers/ideogram");
     const [image] = await generateIdeogram({

@@ -8,7 +8,7 @@ import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { createSupabaseServiceClient } from "@/lib/supabase-service";
-import { parseProvider } from "@/lib/video/clip-engines";
+import { type ClipEngine, GPU_ENGINES, parseProvider } from "@/lib/video/clip-engines";
 import { cutCost, readiness, renderCost } from "@/lib/video/engines";
 import { freeExports } from "@/lib/video/free-exports";
 import { FREE_OWN_EXPORTS, ownClipsOnly } from "@/lib/video/pricing";
@@ -30,6 +30,10 @@ import { FAL_STALE_AFTER_MS, STALE_AFTER_MS } from "@/lib/video/render";
 const ASK_AFTER_MS = 60 * 1000;
 /* Seedance and Kling at 1080p can take minutes; they get fal's allowance. */
 const DIRECT_STALE_AFTER_MS = 25 * 60 * 1000;
+/* Our own GPU box makes one clip at a time, so a scene can sit in its queue
+   behind the others: a whole video's clips get this long. */
+const GPU_STALE_AFTER_MS = 120 * 60 * 1000;
+const staleAfter = (engine: ClipEngine) => (GPU_ENGINES.includes(engine) ? GPU_STALE_AFTER_MS : DIRECT_STALE_AFTER_MS);
 /* An upload's preparation runs in one 300s function; past this it is not coming. */
 const PREPARE_STALE_MS = 8 * 60 * 1000;
 
@@ -64,7 +68,7 @@ export async function videoState(supabase: SupabaseClient, id: string, origin: s
         const version = video.current_version as number;
         if (state.state === "running") {
           /* Not yet — and not asked again for another minute. */
-          if (Date.now() - new Date(row.created_at).getTime() < DIRECT_STALE_AFTER_MS) {
+          if (Date.now() - new Date(row.created_at).getTime() < staleAfter(at.engine)) {
             await service.from("video_renders").update({ updated_at: new Date().toISOString() }).eq("id", row.id).eq("status", "running");
           }
           return;
@@ -120,7 +124,7 @@ export async function videoState(supabase: SupabaseClient, id: string, origin: s
     (row) =>
       row.status === "running" &&
       (parseProvider(row.provider)
-        ? now - new Date(row.created_at).getTime() > DIRECT_STALE_AFTER_MS
+        ? now - new Date(row.created_at).getTime() > staleAfter(parseProvider(row.provider)!.engine)
         : now - new Date(row.updated_at).getTime() > (["avatar", "music", "compose"].includes(row.engine) ? FAL_STALE_AFTER_MS : STALE_AFTER_MS)),
   );
   for (const row of stale) {
