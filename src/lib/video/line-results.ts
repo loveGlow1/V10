@@ -17,13 +17,14 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { chargeCredits } from "@/lib/credits-server";
+import { gpuJobStatus } from "@/lib/gpu-engine";
 import { runwareTaskStatus } from "@/lib/runware";
 
 import { announceFinal } from "./announce";
-import { productionJobCost, productionTier, settleRunwareCredits } from "./engines";
+import { GPU_LINE_COST, productionJobCost, productionTier, settleRunwareCredits } from "./engines";
 import type { FalJob } from "./fal";
 import type { ProductionPlan } from "./plan";
-import { advance, lineTaskOf } from "./production";
+import { advance, gpuLineOf, lineTaskOf } from "./production";
 import { settleVideo } from "./results";
 
 export type LineLanding = {
@@ -137,6 +138,32 @@ export async function settleRunwareLineJob(
     error: state.state === "failed" ? state.error : null,
     cost: state.state === "done" ? settleRunwareCredits(quoted, state.cost) : 0,
     dedupeKey: `video-line:${input.videoId}:${input.version}:${input.job.engine}${input.job.scene === null ? "" : `:${input.job.scene}`}:${taskUUID}`,
+    origin: input.origin,
+  });
+  return "landed";
+}
+
+/**
+ * A GPU box production job (lip sync or music), asked of the box and landed
+ * when it is finished — from the webhook or from the studio's poll. Charged
+ * the GPU's flat price, once, only when it delivers.
+ */
+export async function settleGpuLineJob(
+  service: SupabaseClient,
+  input: { videoId: string; version: number; job: FalJob; provider: string | null; origin: string },
+): Promise<"running" | "landed" | "ignored"> {
+  const id = gpuLineOf(input.provider);
+  if (!id) return "ignored";
+  const state = await gpuJobStatus(id);
+  if (state.state === "running") return "running";
+  await landLineJob(service, {
+    videoId: input.videoId,
+    version: input.version,
+    job: input.job,
+    mediaUrl: state.state === "done" ? state.url : null,
+    error: state.state === "failed" ? state.error : null,
+    cost: state.state === "done" ? GPU_LINE_COST[input.job.engine === "music" ? "music" : "lipsync"] : 0,
+    dedupeKey: `video-line:${input.videoId}:${input.version}:${input.job.engine}${input.job.scene === null ? "" : `:${input.job.scene}`}:gpu:${id}`,
     origin: input.origin,
   });
   return "landed";

@@ -12,7 +12,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 APP=~/qs-gpu
 mkdir -p "$APP"
-cp "$HERE/server.py" "$HERE/requirements.txt" "$APP/"
+cp "$HERE/server.py" "$HERE/requirements.txt" "$HERE/music_runner.py" "$APP/"
 
 sudo apt-get update -y
 sudo apt-get install -y python3-venv python3-dev ffmpeg git espeak-ng
@@ -79,6 +79,9 @@ sudo systemctl restart qs-gpu
 
 sleep 5
 curl -fsS localhost:8000/health && echo
+# Lip sync and music, in their own environments (skips itself if the disk is short).
+bash "$HERE/setup-audio.sh" || echo "Lip sync and music were not installed; see above."
+
 echo
 echo "Done. Set these on the app (Vercel → Settings → Environment Variables):"
 echo "  GPU_ENGINE_URL=<the https address Brev gives port 8000>"

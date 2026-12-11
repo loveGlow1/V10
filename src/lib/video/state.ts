@@ -13,8 +13,8 @@ import { cutCost, readiness, renderCost } from "@/lib/video/engines";
 import { freeExports } from "@/lib/video/free-exports";
 import { FREE_OWN_EXPORTS, ownClipsOnly } from "@/lib/video/pricing";
 import { clipStatus } from "@/lib/video/providers";
-import { advance, lineTaskOf } from "@/lib/video/production";
-import { settleRunwareLineJob } from "@/lib/video/line-results";
+import { advance, gpuLineOf, lineTaskOf } from "@/lib/video/production";
+import { settleGpuLineJob, settleRunwareLineJob } from "@/lib/video/line-results";
 import { awaitedScene } from "@/lib/video/continuity";
 import { releaseWaiting } from "@/lib/video/continuity-release";
 import { announceFinal } from "@/lib/video/announce";
@@ -84,17 +84,18 @@ export async function videoState(supabase: SupabaseClient, id: string, origin: s
   /* The same for the production line's Runware jobs (lip sync, avatar,
      music): a lost webhook is recovered by asking Runware. */
   const quietLine = (renderRows ?? []).filter(
-    (row) => service && row.status === "running" && lineTaskOf(row.provider) && Date.now() - new Date(row.updated_at).getTime() > ASK_AFTER_MS,
+    (row) => service && row.status === "running" && (lineTaskOf(row.provider) || gpuLineOf(row.provider)) && Date.now() - new Date(row.updated_at).getTime() > ASK_AFTER_MS,
   );
   if (service && quietLine.length) {
     const version = video.current_version as number;
     await Promise.all(
       quietLine.slice(0, 6).map(async (row) => {
         if (row.engine !== "avatar" && row.engine !== "music") return;
-        const result = await settleRunwareLineJob(service, { videoId: id, version, job: { engine: row.engine, scene: row.scene }, provider: row.provider, origin });
-        /* Not yet — asked again in a minute, until fal's allowance runs out
+        const settle = gpuLineOf(row.provider) ? settleGpuLineJob : settleRunwareLineJob;
+        const result = await settle(service, { videoId: id, version, job: { engine: row.engine, scene: row.scene }, provider: row.provider, origin });
+        /* Not yet — asked again in a minute, until its allowance runs out
            and the stale check below calls it. */
-        if (result === "running" && Date.now() - new Date(row.created_at).getTime() < FAL_STALE_AFTER_MS) {
+        if (result === "running" && Date.now() - new Date(row.created_at).getTime() < (gpuLineOf(row.provider) ? GPU_STALE_AFTER_MS : FAL_STALE_AFTER_MS)) {
           await service.from("video_renders").update({ updated_at: new Date().toISOString() }).eq("id", row.id).eq("status", "running");
         }
       }),
@@ -125,7 +126,9 @@ export async function videoState(supabase: SupabaseClient, id: string, origin: s
       row.status === "running" &&
       (parseProvider(row.provider)
         ? now - new Date(row.created_at).getTime() > staleAfter(parseProvider(row.provider)!.engine)
-        : now - new Date(row.updated_at).getTime() > (["avatar", "music", "compose"].includes(row.engine) ? FAL_STALE_AFTER_MS : STALE_AFTER_MS)),
+        : gpuLineOf(row.provider)
+          ? now - new Date(row.created_at).getTime() > GPU_STALE_AFTER_MS
+          : now - new Date(row.updated_at).getTime() > (["avatar", "music", "compose"].includes(row.engine) ? FAL_STALE_AFTER_MS : STALE_AFTER_MS)),
   );
   for (const row of stale) {
     /* An n8n clip that never came back is handed to the next engine rather

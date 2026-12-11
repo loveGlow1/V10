@@ -389,7 +389,7 @@ const prod = readFileSync(join(root, "src/lib/video/production.ts"), "utf8");
 const composeRoute = readFileSync(join(root, "src/app/api/video/[id]/render/compose/route.ts"), "utf8");
 const stateSrc = readFileSync(join(root, "src/lib/video/state.ts"), "utf8");
 const nextConfig = readFileSync(join(root, "next.config.mjs"), "utf8");
-has(/if \(!line\) \{\s*await advanceLocal\(/.test(prod) && /if \(line !== "fal"\) \{\s*await advanceLocal\(/.test(prod), "off the fal line, a finished render is cut on this server");
+has(/if \(!line( && !gpu)?\) \{\s*await advanceLocal\(/.test(prod) && /if \(line !== "fal"\) \{\s*await advanceLocal\(/.test(prod), "off the fal line, a finished render is cut on this server");
 has(/provider: "local", status: "running"/.test(prod) && /render\/compose\?v=\$\{version\}&t=\$\{falToken\(videoId, version, "compose-local"\)\}/.test(prod), "the cut is claimed once and run in its own route");
 has(/verifyFalToken\(id, version, "compose-local"/.test(composeRoute) && /maxDuration = 300/.test(composeRoute), "the compose route takes only its own token, with a full time budget");
 has(/tpad=stop_mode=clone/.test(local) && /drawtext=fontfile=/.test(local) && /amix=inputs=2/.test(local) && /"concat"/.test(local), "each scene fitted, held, titled and voiced, then all joined in order");
@@ -460,7 +460,22 @@ has(/syncModeFor\(voiceSeconds, clipSeconds\)/.test(lineSrc) && /mediaSeconds\(a
 has(/lipsyncTask\(/.test(lineSrc) && /avatarTask\(/.test(lineSrc) && /musicTask\(/.test(lineSrc), "lip sync, avatar and music each have a Runware path");
 const lineRoute = readFileSync(join(root, "src/app/api/video/[id]/render/line/route.ts"), "utf8");
 has(/verifyFalToken\(id, version, `line:/.test(lineRoute) && /settleRunwareLineJob\(/.test(lineRoute) && /named !== taskUUID/.test(lineRoute), "Runware's webhook takes only its own token, and asks Runware before believing it");
-has(/settleRunwareLineJob\(/.test(readFileSync(join(root, "src/lib/video/state.ts"), "utf8")), "a quiet Runware job is asked about when the studio polls");
+has(/settleRunwareLineJob\b/.test(readFileSync(join(root, "src/lib/video/state.ts"), "utf8")), "a quiet Runware job is asked about when the studio polls");
+
+/* Our own GPU box (GPU_ENGINE_URL + GPU_ENGINE_TOKEN): open models for clips, lip sync and music. */
+const gpuEnv = { GPU_ENGINE_URL: "https://gpu.example", GPU_ENGINE_TOKEN: "t" };
+const withGpu = { ...every, ...gpuEnv };
+has(C.routeClip(ugcScene, withGpu)[0] === "wan", "credit tier: the GPU box's Wan 2.2 first — paid by the hour");
+has(C.routeClip({ ...ugcScene, tier: "economy" }, withGpu)[0] === "ltx", "economy: LTX-Video first on the GPU box");
+has(C.routeClip({ ...ugcScene, tier: "best" }, withGpu).slice(0, 2).join() === "seedance,wan", "best: Seedance 2.0, then Wan 2.2");
+has(!C.routeClip({ ...ugcScene, fromFrame: true }, withGpu).includes("hunyuan"), "HunyuanVideo is never asked to start from a frame");
+has(C.routeClip(ugcScene, gpuEnv).length === 3, "the GPU box alone can make a vertical scene from text");
+has(C.routeClip(ugcScene, { GPU_ENGINE_URL: "http://gpu.example", GPU_ENGINE_TOKEN: "t" }).length === 0, "an http (not https) GPU address is never used");
+has(C.parseProvider(C.providerOf("wan", "0123456789abcdef0123456789abcdef"))?.engine === "wan", "a GPU clip's row reads back as its engine");
+has(C.parseProvider("gpu:wan:../x") === null, "and nothing else does");
+has(C.durationFor("wan", 8) === 5 && C.durationFor("ltx", 7) === 8, "GPU clip lengths round to what each model makes");
+has(/gpuLineOf\(row\.provider\)/.test(stateSrc) && /settleGpuLineJob/.test(stateSrc), "a quiet GPU lip sync or score is asked about when the studio polls");
+has(/String\(body\?\.request_id \?\? ""\) !== gpuJob/.test(lineRoute) && /settleGpuLineJob\(/.test(lineRoute), "the GPU box's webhook names its own job, and the box is asked before believing it");
 const mixSrc = ["compose-local.ts", "cut-filters.ts", "cut-settings.ts"].map((f) => readFileSync(join(root, "src/lib/video", f), "utf8")).join("\n");
 has(/sidechaincompress=threshold=0\.05:ratio=8/.test(mixSrc) && /musicMixArgs\(\{ joined: input\.joined, music: musicPath/.test(mixSrc), "the score goes under the cut, ducked under the voice");
 

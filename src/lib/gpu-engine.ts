@@ -7,6 +7,9 @@
  *   POST /v1/video     Wan 2.2, HunyuanVideo, LTX-Video → { id }
  *   GET  /v1/jobs/:id  → { status: running | done | failed, path, error }
  *   POST /v1/image     Qwen-Image, FLUX.1-schnell → { images: [base64 PNG] }
+ *   POST /v1/lipsync   LatentSync: a clip and its voice line → { id }
+ *   POST /v1/music     ACE-Step: an instrumental score → { id }
+ *   POST /v1/speech    Kokoro: a voice line → MP3
  *
  * The box reports a finished clip to the clip webhook with { request_id },
  * and the webhook then asks the box itself (gpuVideoStatus), as with every
@@ -72,11 +75,40 @@ export async function gpuVideoStatus(id: string): Promise<{ state: "running" } |
     const response = await fetch(`${base}/v1/jobs/${id}`, { headers: auth(), signal: AbortSignal.timeout(15000), cache: "no-store" });
     if (response.status === 404) return { state: "failed", error: "The GPU engine no longer has this clip." };
     const json = (await response.json().catch(() => null)) as { status?: unknown; path?: unknown; error?: unknown } | null;
-    if (json?.status === "done" && typeof json.path === "string" && /^\/files\/[0-9a-f]{32}\.mp4$/.test(json.path)) return { state: "done", url: `${base}${json.path}` };
+    if (json?.status === "done" && typeof json.path === "string" && /^\/files\/[0-9a-f]{32}\.mp[34]$/.test(json.path)) return { state: "done", url: `${base}${json.path}` };
     if (json?.status === "failed") return { state: "failed", error: String(json.error ?? "The GPU engine could not make this clip.").slice(0, 500) };
     return { state: "running" };
   } catch {
     return { state: "running" };
+  }
+}
+
+/** Any job on the box — a clip, a lip sync, a score — asked of the box. */
+export const gpuJobStatus = gpuVideoStatus;
+
+/** Queues a production-line job on the box: a lip sync or the music. */
+export async function submitGpuLine(
+  input: ({ kind: "lipsync"; videoUrl: string; audioUrl: string; mode: "cut_off" | "loop" } | { kind: "music"; prompt: string; seconds: number }) & { webhookUrl: string; key: string },
+): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
+  const base = gpuBase();
+  if (!base) return { ok: false, error: "The GPU engine is not connected." };
+  const body =
+    input.kind === "lipsync"
+      ? { video_url: input.videoUrl, audio_url: input.audioUrl, mode: input.mode, webhook_url: input.webhookUrl, key: input.key }
+      : { prompt: input.prompt.slice(0, 1000), seconds: Math.min(240, Math.max(5, input.seconds)), webhook_url: input.webhookUrl, key: input.key };
+  try {
+    const response = await fetch(`${base}/v1/${input.kind}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...auth() },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(20000),
+      cache: "no-store",
+    });
+    const json = (await response.json().catch(() => null)) as { id?: unknown; detail?: unknown } | null;
+    if (response.ok && typeof json?.id === "string") return { ok: true, id: json.id };
+    return { ok: false, error: `The GPU engine refused the ${input.kind === "music" ? "music" : "lip sync"} (${response.status})${json?.detail ? `: ${String(json.detail).slice(0, 200)}` : ""}.` };
+  } catch {
+    return { ok: false, error: "Could not reach the GPU engine — is the GPU box running?" };
   }
 }
 
