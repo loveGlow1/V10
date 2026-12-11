@@ -481,7 +481,7 @@ def health() -> dict:
     waiting = sum(1 for j in JOBS.values() if j["status"] == "running")
     video = ["wan", "ltx"] + (["hunyuan"] if os.environ.get("GPU_ENABLE_HUNYUAN") != "0" else [])
     stop_in = max(0, int(IDLE_MINUTES * 60 - (time.time() - LAST_USE["t"]))) if brev_stop_configured() and not busy() else None
-    return {"ok": True, "gpu": gpu, "video": video, "voice": ["kokoro"], **audio_installed(), "image": ["qwen", "flux"], "on_gpu": PIPES.on_gpu, "queued": waiting, "idle_stop_in": stop_in}
+    return {"ok": True, "tunnel": TUNNEL["url"], "gpu": gpu, "video": video, "voice": ["kokoro"], **audio_installed(), "image": ["qwen", "flux"], "on_gpu": PIPES.on_gpu, "queued": waiting, "idle_stop_in": stop_in}
 
 
 @app.post("/v1/video", dependencies=[Depends(auth)])
@@ -649,7 +649,68 @@ def idle_stopper() -> None:
         touch()  # once asked, wait a full idle period before asking again
 
 
+# ── Tunnel ────────────────────────────────────────────────────────────────
+#
+# The app reaches the box through a Cloudflare quick tunnel of the box's own
+# (cloudflared, installed by setup.sh), not Brev's gateway, which refused
+# requests from the app's servers. Its address changes each time it starts,
+# so the box reports it to the app (/api/gpu/register, signed with the GPU
+# token) when it comes up and every few minutes after. GPU_TUNNEL=0 turns it off.
+
+import re
+
+APP_URL = os.environ.get("QS_APP_URL", "https://www.quickstark.tech").rstrip("/")
+TUNNEL = {"url": None}
+
+
+def report_address() -> None:
+    url = TUNNEL["url"]
+    if not url or not TOKEN:
+        return
+    try:
+        req = urllib.request.Request(
+            f"{APP_URL}/api/gpu/register",
+            method="POST",
+            data=json.dumps({"url": url}).encode(),
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {TOKEN}", "User-Agent": "qs-gpu"},
+        )
+        urllib.request.urlopen(req, timeout=20).read()
+        log.info("reported %s to %s", url, APP_URL)
+    except Exception as e:
+        log.warning("could not report the tunnel address (%s)", e)
+
+
+def tunnel() -> None:
+    if os.environ.get("GPU_TUNNEL") == "0" or not shutil.which("cloudflared"):
+        log.info("tunnel off (GPU_TUNNEL=0 or cloudflared missing)")
+        return
+    found = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
+    while True:
+        proc = subprocess.Popen(
+            ["cloudflared", "tunnel", "--no-autoupdate", "--url", "http://127.0.0.1:8000"],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        )
+        for line in proc.stdout:  # type: ignore[union-attr]
+            m = found.search(line)
+            if m and m.group(0) != TUNNEL["url"]:
+                TUNNEL["url"] = m.group(0)
+                log.info("tunnel up at %s", TUNNEL["url"])
+                report_address()
+        proc.wait()
+        log.warning("tunnel exited (%s); starting it again", proc.returncode)
+        TUNNEL["url"] = None
+        time.sleep(5)
+
+
+def heartbeat() -> None:
+    while True:
+        time.sleep(300)
+        report_address()
+
+
 load_jobs()
+threading.Thread(target=tunnel, daemon=True).start()
+threading.Thread(target=heartbeat, daemon=True).start()
 threading.Thread(target=worker, daemon=True).start()
 threading.Thread(target=sweeper, daemon=True).start()
 threading.Thread(target=idle_stopper, daemon=True).start()

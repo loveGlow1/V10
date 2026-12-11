@@ -31,6 +31,55 @@ export function gpuBase(env: Env = process.env): string | null {
 
 const auth = () => ({ Authorization: `Bearer ${process.env.GPU_ENGINE_TOKEN}` });
 
+/* ── Where the box is right now ─────────────────────────────────────────────
+ * The box reaches the internet through a Cloudflare tunnel of its own
+ * (gpu/server.py), not Brev's gateway, which refused requests from this app's
+ * servers. A quick tunnel's address changes every time the box starts, so the
+ * box reports it here (/api/gpu/register) when it starts and every few
+ * minutes; it is kept in video_engine_state as engine "gpu-url". The address
+ * the box last reported wins; GPU_ENGINE_URL is the fallback. */
+
+export const GPU_URL_ENGINE = "gpu-url";
+/* A tunnel address the box has not confirmed for this long is not trusted. */
+const REPORTED_FRESH_MS = 20 * 60 * 1000;
+
+/** Whether a reported address is one the box may report: https, a Cloudflare quick tunnel or Brev's gateway. Pure. */
+export const isGpuAddress = (value: unknown): value is string =>
+  typeof value === "string" && /^https:\/\/[a-z0-9-]{3,80}\.(trycloudflare\.com|gobrev\.dev)$/.test(value);
+
+let baseCache: { at: number; value: string | null } | null = null;
+
+/** The box's address now: the one it last reported, else GPU_ENGINE_URL. */
+export async function liveBase(): Promise<string | null> {
+  if (baseCache && Date.now() - baseCache.at < 15000) return baseCache.value;
+  let value = gpuBase();
+  try {
+    const { createSupabaseServiceClient } = await import("@/lib/supabase-service");
+    const service = createSupabaseServiceClient();
+    const { data } = service
+      ? await service.from("video_engine_state").select("reason, updated_at").eq("engine", GPU_URL_ENGINE).maybeSingle<{ reason: string | null; updated_at: string }>()
+      : { data: null };
+    if (data && isGpuAddress(data.reason) && Date.now() - Date.parse(data.updated_at) < REPORTED_FRESH_MS) value = data.reason;
+  } catch {
+    /* The configured address. */
+  }
+  baseCache = { at: Date.now(), value };
+  return value;
+}
+
+/** Records the address the box reports. Called only after its token is checked. */
+export async function recordGpuAddress(url: string): Promise<boolean> {
+  const { createSupabaseServiceClient } = await import("@/lib/supabase-service");
+  const service = createSupabaseServiceClient();
+  if (!service || !isGpuAddress(url)) return false;
+  const { error } = await service
+    .from("video_engine_state")
+    .upsert({ engine: GPU_URL_ENGINE, reason: url, paused_until: null, updated_at: new Date().toISOString() }, { onConflict: "engine" });
+  baseCache = null;
+  powerCache = null;
+  return !error;
+}
+
 /**
  * Why the box did not take a request, in words a person can act on: the GPU
  * server's own refusal (it answers JSON with a `detail`), or the gateway in
@@ -58,7 +107,7 @@ export async function submitGpuVideo(input: {
   webhookUrl: string;
   key: string;
 }): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
-  const base = gpuBase();
+  const base = await liveBase();
   if (!base) return { ok: false, error: "The GPU engine is not connected." };
   try {
     const response = await fetch(`${base}/v1/video`, {
@@ -86,7 +135,7 @@ export async function submitGpuVideo(input: {
 
 /** Where a clip is, asked of the box. A box that does not answer is "running": the router's staleness rule decides. */
 export async function gpuVideoStatus(id: string): Promise<{ state: "running" } | { state: "done"; url: string } | { state: "failed"; error: string }> {
-  const base = gpuBase();
+  const base = await liveBase();
   if (!base || !/^[0-9a-f]{32}$/.test(id)) return { state: "failed", error: "Not a GPU engine job." };
   try {
     const response = await fetch(`${base}/v1/jobs/${id}`, { headers: auth(), signal: AbortSignal.timeout(15000), cache: "no-store" });
@@ -107,7 +156,7 @@ export const gpuJobStatus = gpuVideoStatus;
 export async function submitGpuLine(
   input: ({ kind: "lipsync"; videoUrl: string; audioUrl: string; mode: "cut_off" | "loop" } | { kind: "music"; prompt: string; seconds: number }) & { webhookUrl: string; key: string },
 ): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
-  const base = gpuBase();
+  const base = await liveBase();
   if (!base) return { ok: false, error: "The GPU engine is not connected." };
   const body =
     input.kind === "lipsync"
@@ -141,7 +190,7 @@ const IMAGE_SIZE: Record<string, [number, number]> = {
 
 /** Pictures from the box, synchronously. Throws on failure, like the other image providers. */
 export async function gpuImages(input: { model: GpuImageModel; prompt: string; shape: string; n: number; negative?: string }): Promise<Buffer[]> {
-  const base = gpuBase();
+  const base = await liveBase();
   if (!base) throw new Error("The GPU engine is not connected.");
   const [width, height] = IMAGE_SIZE[input.shape] ?? IMAGE_SIZE["1:1"];
   const response = await fetch(`${base}/v1/image`, {
@@ -195,7 +244,7 @@ export const gpuVoiceFor = (voiceId: string): string | null => KOKORO_VOICE[voic
 
 /** One voice line from the box, as MP3 bytes, or why not. Never throws. */
 export async function gpuSpeak(input: { text: string; voiceId: string }): Promise<{ ok: true; audio: Buffer } | { ok: false; error: string }> {
-  const base = gpuBase();
+  const base = await liveBase();
   const voice = gpuVoiceFor(input.voiceId);
   if (!base) return { ok: false, error: "The GPU engine is not connected." };
   if (!voice) return { ok: false, error: "The GPU engine has no voice like this one." };
@@ -243,7 +292,7 @@ let powerCache: { at: number; value: GpuPower } | null = null;
 /** Whether the box can take work now: its server answers, or else what Brev says it is doing. */
 export async function gpuPower(): Promise<GpuPower> {
   if (powerCache && Date.now() - powerCache.at < 8000) return powerCache.value;
-  const base = gpuBase();
+  const base = await liveBase();
   let value: GpuPower = "unknown";
   if (base) {
     const health = await fetch(`${base}/health`, { signal: AbortSignal.timeout(4000), cache: "no-store" })

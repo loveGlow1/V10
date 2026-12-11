@@ -51,6 +51,17 @@ Redeploy. While both are set:
 
 Remove the two variables to take the box out of every chain.
 
+## How the app reaches the box
+
+Through a Cloudflare quick tunnel the box opens itself (`cloudflared`,
+installed by `setup.sh`), not Brev's port gateway, which refused requests
+from the app's servers (403). The tunnel's address changes every time the box
+starts, so the box reports it to the app (`/api/gpu/register`, signed with
+`GPU_ENGINE_TOKEN`) when it comes up and every 5 minutes; the app uses the
+address reported last and falls back to `GPU_ENGINE_URL`. `curl
+localhost:8000/health` shows the current `tunnel`. `QS_APP_URL` points it at
+another deployment; `GPU_TUNNEL=0` turns it off.
+
 ## Sleep when idle, wake on demand
 
 The box bills by the hour, so it stops itself after 30 minutes with no job
