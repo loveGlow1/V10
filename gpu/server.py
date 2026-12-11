@@ -87,6 +87,11 @@ SIZES = {
 }
 FPS = {"wan": 16, "hunyuan": 24, "ltx": 24}
 
+# Wan renders at 480p by default: with the 4-step LoRA a clip takes well under
+# a minute, and the app's cut scales it up. GPU_WAN_RES=720 for full 720p.
+if os.environ.get("GPU_WAN_RES", "480") != "720":
+    SIZES["wan"] = {"16:9": (832, 480), "9:16": (480, 832), "1:1": (624, 624), "4:5": (544, 672)}
+
 
 def frames_for(model: str, seconds: float) -> int:
     fps = FPS[model]
