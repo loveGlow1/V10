@@ -13,6 +13,11 @@
  *      MP4, made on this server with ffmpeg (compose-local.ts) — voice, the
  *      score ducked under it, captions — or by fal's compose on the fal line
  *
+ * With our own GPU box connected (lib/gpu-engine.ts), lip sync (LatentSync)
+ * and the score (ACE-Step) go to it first, and fall back to the production
+ * engine when the box refuses them (not installed, or not running). The
+ * clone's talking portrait stays on the production engine.
+ *
  * Steps 1 and 2 and the score run on the production engine
  * (engines.ts productionEngine): Runware — sync lipsync-2-pro, Kling Avatar
  * 2.0, ACE-Step — when RUNWARE_API_KEY is set, else fal. Each Runware job is
@@ -28,6 +33,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { gpuConfigured, submitGpuLine } from "@/lib/gpu-engine";
 import { avatarTask, lipsyncTask, musicTask, submitRunwareTask, syncModeFor } from "@/lib/runware";
 import { randomUUID } from "node:crypto";
 
@@ -78,6 +84,13 @@ export const LINE_PREFIX = "rwline:";
 export const lineProvider = (taskUUID: string) => `${LINE_PREFIX}${taskUUID}`;
 export const lineTaskOf = (provider: string | null | undefined) => (provider?.startsWith(LINE_PREFIX) ? provider.slice(LINE_PREFIX.length) : null);
 
+/* A GPU box production job's row says "gpuline:<job id>". */
+export const GPU_LINE_PREFIX = "gpuline:";
+export const gpuLineOf = (provider: string | null | undefined) => {
+  const id = provider?.startsWith(GPU_LINE_PREFIX) ? provider.slice(GPU_LINE_PREFIX.length) : null;
+  return id && /^[0-9a-f]{32}$/.test(id) ? id : null;
+};
+
 /** Where Runware reports a production job: our HMAC token for exactly this video, version and job. */
 export function lineWebhookUrl(origin: string, videoId: string, version: number, job: FalJob): string {
   const key = jobKey(job);
@@ -105,11 +118,55 @@ async function startRunware(
   await (job.scene === null ? filter.is("scene", null) : filter.eq("scene", job.scene));
 }
 
+/**
+ * A production job on our own GPU box. It reports to the same line webhook as
+ * Runware's jobs, and is then asked of the box itself. When the box refuses
+ * it, the row is let go and `fallback` (the production engine) takes the job;
+ * with no fallback the job is marked failed.
+ */
+async function startGpuLine(
+  service: SupabaseClient,
+  base: { video_id: string; user_id: string; version: number },
+  origin: string,
+  job: FalJob,
+  input: { kind: "lipsync"; videoUrl: string; audioUrl: string; mode: "cut_off" | "loop" } | { kind: "music"; prompt: string; seconds: number },
+  fallback: (() => Promise<void>) | null,
+) {
+  const { error } = await service.from("video_renders").insert({ ...base, scene: job.scene, engine: job.engine, provider: "gpu-line", status: "running" });
+  if (error) return;
+  const sent = await submitGpuLine({ ...input, webhookUrl: lineWebhookUrl(origin, base.video_id, base.version, job), key: `${base.video_id}:${base.version}:${jobKey(job)}` });
+  const table = service.from("video_renders");
+  const action = sent.ok
+    ? table.update({ provider: `${GPU_LINE_PREFIX}${sent.id}`, updated_at: new Date().toISOString() })
+    : fallback
+      ? table.delete()
+      : table.update({ status: "failed", error: sent.error });
+  const filter = action.eq("video_id", base.video_id).eq("version", base.version).eq("engine", job.engine).eq("provider", "gpu-line");
+  await (job.scene === null ? filter.is("scene", null) : filter.eq("scene", job.scene));
+  if (!sent.ok && fallback) await fallback();
+}
+
 /** Music for the whole cut, started with the render. */
 export async function startMusic(service: SupabaseClient, base: { video_id: string; user_id: string; version: number }, origin: string, plan: ProductionPlan) {
   const line = productionEngine();
-  if (!line || !wantsMusic(plan)) return;
+  if ((!line && !gpuConfigured()) || !wantsMusic(plan)) return;
   const total = plan.scenes.reduce((sum, scene) => sum + scene.duration, 0);
+  if (gpuConfigured()) {
+    const onLine = line ? () => startMusicOnLine(service, base, origin, plan, line, total) : null;
+    await startGpuLine(service, base, origin, { engine: "music", scene: null }, { kind: "music", prompt: plan.music, seconds: total + 2 }, onLine);
+    return;
+  }
+  if (line) await startMusicOnLine(service, base, origin, plan, line, total);
+}
+
+async function startMusicOnLine(
+  service: SupabaseClient,
+  base: { video_id: string; user_id: string; version: number },
+  origin: string,
+  plan: ProductionPlan,
+  line: "runware" | "fal",
+  total: number,
+) {
   if (line === "runware") {
     await startRunware(service, base, origin, { engine: "music", scene: null }, (taskUUID, webhookUrl) =>
       musicTask({ taskUUID, prompt: plan.music, seconds: total + 2, webhookUrl }),
@@ -160,7 +217,8 @@ async function advanceLocal(service: SupabaseClient, videoId: string, version: n
 /** Starts whatever the version's rows now allow. Never throws. */
 export async function advance(service: SupabaseClient, videoId: string, version: number, origin: string): Promise<void> {
   const line = productionEngine();
-  if (!line) {
+  const gpu = gpuConfigured();
+  if (!line && !gpu) {
     await advanceLocal(service, videoId, version, origin);
     return;
   }
@@ -186,6 +244,8 @@ export async function advance(service: SupabaseClient, videoId: string, version:
       const audioUrl = await signedUrl(service, voice.output_path);
       if (!audioUrl) continue;
       if (clone) {
+        /* The talking portrait is the production engine's alone. */
+        if (!line) continue;
         if (!person) {
           const { data: asset } = await service.from("video_assets").select("storage_path").eq("video_id", videoId).eq("kind", "person").order("created_at").limit(1).maybeSingle();
           if (asset) person = await signedUrl(service, `storage:${asset.storage_path}`);
@@ -211,17 +271,11 @@ export async function advance(service: SupabaseClient, videoId: string, version:
            as it is; a line that runs longer loops the picture under it. */
         const [voiceSeconds, clipSeconds] = await Promise.all([mediaSeconds(audioUrl), mediaSeconds(videoUrl)]);
         const syncMode = syncModeFor(voiceSeconds, clipSeconds);
-        if (line === "runware") {
-          await startRunware(service, base, origin, { engine: "avatar", scene: scene.n }, (taskUUID, webhookUrl) =>
-            lipsyncTask({ taskUUID, videoUrl, audioUrl, syncMode, tier, webhookUrl }),
-          );
-        } else {
-          await start(service, base, origin, { engine: "avatar", scene: scene.n }, FAL.lipsync, {
-            video_url: videoUrl,
-            audio_url: audioUrl,
-            model: "lipsync-2",
-            sync_mode: syncMode,
-          });
+        const onLine = line ? () => startLipsyncOnLine(service, base, origin, scene.n, line, { videoUrl, audioUrl, syncMode, tier }) : null;
+        if (gpu) {
+          await startGpuLine(service, base, origin, { engine: "avatar", scene: scene.n }, { kind: "lipsync", videoUrl, audioUrl, mode: syncMode === "loop" ? "loop" : "cut_off" }, onLine);
+        } else if (onLine) {
+          await onLine();
         }
       }
     }
@@ -232,44 +286,79 @@ export async function advance(service: SupabaseClient, videoId: string, version:
       await advanceLocal(service, videoId, version, origin);
       return;
     }
-    const { data: fresh } = await service.from("video_renders").select("scene, engine, status, output_path").eq("video_id", videoId).eq("version", version);
-    const now = (fresh ?? []) as Row[];
-    if (now.some((row) => row.status === "running" || row.status === "queued") || now.some((row) => row.engine === "compose")) return;
-
-    const pick = (scene: number, engine: string) => now.find((row) => row.scene === scene && row.engine === engine && row.status === "done");
-    const videoKeys: { url: string; timestamp: number; duration: number }[] = [];
-    const voiceKeys: { url: string; timestamp: number; duration: number }[] = [];
-    let at = 0;
-    for (const scene of plan.scenes) {
-      const talking = pick(scene.n, "avatar");
-      const picture = talking ?? pick(scene.n, "video");
-      if (!picture) continue;
-      const url = await signedUrl(service, picture.output_path);
-      if (!url) continue;
-      const ms = Math.round(scene.duration * 1000);
-      videoKeys.push({ url, timestamp: at, duration: ms });
-      /* A lip-synced or avatar clip already carries its line. */
-      const voice = talking ? null : pick(scene.n, "voice");
-      const voiceUrl = voice ? await signedUrl(service, voice.output_path) : null;
-      if (voiceUrl) voiceKeys.push({ url: voiceUrl, timestamp: at, duration: ms });
-      at += ms;
-    }
-    if (!videoKeys.length) return;
-
-    const tracks: Record<string, unknown>[] = [{ id: "video", type: "video", keyframes: videoKeys }];
-    if (voiceKeys.length) tracks.push({ id: "voice", type: "audio", keyframes: voiceKeys });
-    /* Music goes into the file only when nothing is spoken: compose has no
-       volume control, and a score at full level over a voice buries it. With
-       a voice it is its own download and plays low under the studio player. */
-    const music = now.find((row) => row.engine === "music" && row.status === "done");
-    const spoken = voiceKeys.length > 0 || now.some((row) => row.engine === "avatar" && row.status === "done");
-    if (music && !spoken) {
-      const musicUrl = await signedUrl(service, music.output_path);
-      if (musicUrl) tracks.push({ id: "music", type: "audio", keyframes: [{ url: musicUrl, timestamp: 0, duration: at }] });
-    }
-    await start(service, base, origin, { engine: "compose", scene: null }, FAL.compose, { tracks });
+    await composeOnFal(service, base, origin, plan, videoId, version);
   } catch (error) {
     // eslint-disable-next-line no-console
     console.error("video advance:", error);
   }
+}
+
+async function startLipsyncOnLine(
+  service: SupabaseClient,
+  base: { video_id: string; user_id: string; version: number },
+  origin: string,
+  scene: number,
+  line: "runware" | "fal",
+  input: { videoUrl: string; audioUrl: string; syncMode: ReturnType<typeof syncModeFor>; tier: "final" | "draft" },
+) {
+  const { videoUrl, audioUrl, syncMode, tier } = input;
+  if (line === "runware") {
+    await startRunware(service, base, origin, { engine: "avatar", scene }, (taskUUID, webhookUrl) =>
+      lipsyncTask({ taskUUID, videoUrl, audioUrl, syncMode, tier, webhookUrl }),
+    );
+    return;
+  }
+  await start(service, base, origin, { engine: "avatar", scene }, FAL.lipsync, {
+    video_url: videoUrl,
+    audio_url: audioUrl,
+    model: "lipsync-2",
+    sync_mode: syncMode,
+  });
+}
+
+/* The fal line's final cut: fal's FFmpeg compose, once nothing is running. */
+async function composeOnFal(
+  service: SupabaseClient,
+  base: { video_id: string; user_id: string; version: number },
+  origin: string,
+  plan: ProductionPlan,
+  videoId: string,
+  version: number,
+) {
+  const { data: fresh } = await service.from("video_renders").select("scene, engine, status, output_path").eq("video_id", videoId).eq("version", version);
+  const now = (fresh ?? []) as Row[];
+  if (now.some((row) => row.status === "running" || row.status === "queued") || now.some((row) => row.engine === "compose")) return;
+
+  const pick = (scene: number, engine: string) => now.find((row) => row.scene === scene && row.engine === engine && row.status === "done");
+  const videoKeys: { url: string; timestamp: number; duration: number }[] = [];
+  const voiceKeys: { url: string; timestamp: number; duration: number }[] = [];
+  let at = 0;
+  for (const scene of plan.scenes) {
+    const talking = pick(scene.n, "avatar");
+    const picture = talking ?? pick(scene.n, "video");
+    if (!picture) continue;
+    const url = await signedUrl(service, picture.output_path);
+    if (!url) continue;
+    const ms = Math.round(scene.duration * 1000);
+    videoKeys.push({ url, timestamp: at, duration: ms });
+    /* A lip-synced or avatar clip already carries its line. */
+    const voice = talking ? null : pick(scene.n, "voice");
+    const voiceUrl = voice ? await signedUrl(service, voice.output_path) : null;
+    if (voiceUrl) voiceKeys.push({ url: voiceUrl, timestamp: at, duration: ms });
+    at += ms;
+  }
+  if (!videoKeys.length) return;
+
+  const tracks: Record<string, unknown>[] = [{ id: "video", type: "video", keyframes: videoKeys }];
+  if (voiceKeys.length) tracks.push({ id: "voice", type: "audio", keyframes: voiceKeys });
+  /* Music goes into the file only when nothing is spoken: compose has no
+     volume control, and a score at full level over a voice buries it. With
+     a voice it is its own download and plays low under the studio player. */
+  const music = now.find((row) => row.engine === "music" && row.status === "done");
+  const spoken = voiceKeys.length > 0 || now.some((row) => row.engine === "avatar" && row.status === "done");
+  if (music && !spoken) {
+    const musicUrl = await signedUrl(service, music.output_path);
+    if (musicUrl) tracks.push({ id: "music", type: "audio", keyframes: [{ url: musicUrl, timestamp: 0, duration: at }] });
+  }
+  await start(service, base, origin, { engine: "compose", scene: null }, FAL.compose, { tracks });
 }

@@ -19,6 +19,10 @@ const FALLBACK: Record<Provider, Provider[]> = {
   /* Runware (RUNWARE_IMAGE_MODEL) on its start-up credit. The lettering is
      typeset on afterwards, so the background is what it is asked for. */
   'runware-image': ['gpt-image-2', 'ideogram-v3', 'nano-banana-pro', 'minimax-image'],
+  /* Our own GPU box: Qwen-Image sets lettering best among open models;
+     gpu-flux is the same model at fewer steps. Paid by the hour, so tried first. */
+  'gpu-qwen': ['gpt-image-2', 'ideogram-v3', 'nano-banana-pro', 'minimax-image'],
+  'gpu-flux': ['gpu-qwen', 'gpt-image-2', 'ideogram-v3', 'nano-banana-pro', 'minimax-image'],
 };
 
 export function pickPrimary(req: FlyerRequest): Provider {
@@ -43,17 +47,20 @@ const KEY: Record<Provider, string> = {
   'n8n-openai': 'N8N_WEBHOOK_TOKEN',
   'fal-nano-banana': 'FAL_KEY',
   'runware-image': 'RUNWARE_API_KEY',
+  'gpu-qwen': 'GPU_ENGINE_TOKEN',
+  'gpu-flux': 'GPU_ENGINE_TOKEN',
 };
+const gpuUrl = (env: Record<string, string | undefined>) => /^https:\/\//.test((env.GPU_ENGINE_URL ?? '').trim());
 const n8nUrl = (env: Record<string, string | undefined>) => Boolean(env.N8N_FLIER_WEBHOOK_URL || env.N8N_WEBHOOK_URL);
 export const providerConfigured = (p: Provider, env: Record<string, string | undefined> = process.env) =>
-  Boolean(KEY[p] === 'GEMINI_API_KEY' ? googleKey(env) : env[KEY[p]]) && (!p.startsWith('n8n-') || n8nUrl(env));
+  Boolean(KEY[p] === 'GEMINI_API_KEY' ? googleKey(env) : env[KEY[p]]) && (!p.startsWith('n8n-') || n8nUrl(env)) && (!p.startsWith('gpu-') || gpuUrl(env));
 
 /* The n8n usage credit first: its gateway pays for MiniMax and OpenAI, so a
    draft goes to MiniMax there (four in one call) and a final to OpenAI there
    (the best lettering), before any model on a key of our own. */
 const CREDIT_FIRST: Record<'preview' | 'final', Provider[]> = {
-  preview: ['n8n-minimax', 'n8n-openai', 'runware-image', 'fal-nano-banana'],
-  final: ['n8n-openai', 'n8n-minimax', 'runware-image', 'fal-nano-banana'],
+  preview: ['gpu-qwen', 'n8n-minimax', 'n8n-openai', 'runware-image', 'fal-nano-banana'],
+  final: ['gpu-qwen', 'n8n-openai', 'n8n-minimax', 'runware-image', 'fal-nano-banana'],
 };
 
 /* FLIER_ENGINE=nano-banana puts Nano Banana Pro on fal ahead of the free
@@ -95,7 +102,7 @@ export function isPublicHttpsUrl(value: unknown): value is string {
 export function refsFor(req: FlyerRequest, p: Provider): string[] {
   const shots = (req.brand.referenceImageUrls ?? []).filter(isPublicHttpsUrl);
   if (p === 'ideogram-v3') return shots.slice(0, 3);                 // style refs only, no logo
-  if (p === 'minimax-image' || p === 'runware-image' || p.startsWith('n8n-')) return [];       // no image input
+  if (p === 'minimax-image' || p === 'runware-image' || p.startsWith('n8n-') || p.startsWith('gpu-')) return [];       // no image input
   /* Never the logo: a model given it redraws it, differently each time. It is
      stamped on afterwards instead (logo.ts). Style references only. */
   const all = shots;

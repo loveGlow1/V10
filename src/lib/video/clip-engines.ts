@@ -23,6 +23,14 @@
  *   n8n            MiniMax-H3 through the n8n render workflow, on the account's
  *                  MiniMax usage credit (n8n's gateway). Every aspect ratio
  *                  from text, 4–6s clips.
+ *   wan            Wan 2.2 A14B on our own GPU box (GPU_ENGINE_URL, gpu/).
+ *                  Open weights; text- and image-to-video, every aspect, 720p.
+ *   hunyuan        HunyuanVideo 1.5 on the GPU box: text-to-video, every aspect.
+ *   ltx            LTX-Video on the GPU box: fast drafts, text or frame.
+ *
+ * The GPU box is paid by the hour, not per clip, so while it is connected its
+ * engines go first on the "credit" and "economy" tiers; on "best", Wan 2.2
+ * follows Seedance 2.0.
  *
  * Tiers: "credit" — the default — spends the MiniMax usage credit on n8n
  * first and only reaches for a paid engine when n8n refuses or fails a clip;
@@ -35,7 +43,7 @@
 
 import type { PipelineId } from "./pipelines";
 
-export type ClipEngine = "seedance" | "minimax" | "kling" | "seedance-fal" | "runware" | "n8n" | "h3-ref" | "seedance-ref";
+export type ClipEngine = "seedance" | "minimax" | "kling" | "seedance-fal" | "runware" | "n8n" | "h3-ref" | "seedance-ref" | "wan" | "hunyuan" | "ltx";
 export type Tier = "credit" | "best" | "economy";
 export type Aspect = "9:16" | "1:1" | "16:9" | "4:5";
 
@@ -56,6 +64,8 @@ export type EngineSpec = {
 };
 
 const ALL: Aspect[] = ["9:16", "1:1", "16:9", "4:5"];
+/* The self-hosted GPU box (lib/gpu-engine.ts): an https address and its token. */
+const gpu = (env: Env) => Boolean(/^https:\/\//.test((env.GPU_ENGINE_URL ?? "").trim()) && env.GPU_ENGINE_TOKEN);
 
 export const ENGINES: Record<ClipEngine, EngineSpec> = {
   seedance: {
@@ -127,7 +137,35 @@ export const ENGINES: Record<ClipEngine, EngineSpec> = {
     imageToVideo: true,
     configured: (env) => Boolean((env.N8N_VIDEO_WEBHOOK_URL || env.N8N_WEBHOOK_URL) && env.N8N_WEBHOOK_TOKEN),
   },
+  wan: {
+    label: "Wan 2.2 A14B (own GPU)",
+    cost: 3,
+    /* 81 frames at 16 fps, the length it was trained at. */
+    durations: [5],
+    textAspects: ALL,
+    imageToVideo: true,
+    configured: gpu,
+  },
+  hunyuan: {
+    label: "HunyuanVideo 1.5 (own GPU)",
+    cost: 3,
+    durations: [4, 5],
+    textAspects: ALL,
+    imageToVideo: false,
+    configured: gpu,
+  },
+  ltx: {
+    label: "LTX-Video (own GPU)",
+    cost: 2,
+    durations: [4, 5, 6, 8, 10],
+    textAspects: ALL,
+    imageToVideo: true,
+    configured: gpu,
+  },
 };
+
+/** The engines that run on our own GPU box. */
+export const GPU_ENGINES: ClipEngine[] = ["wan", "hunyuan", "ltx"];
 
 export const CLIP_ENGINES = Object.keys(ENGINES) as ClipEngine[];
 
@@ -143,16 +181,19 @@ const FROM_FRAME: PipelineId[] = ["photo_to_video", "product_showcase"];
 /** The ranking before anything is filtered: best first. */
 export function ranking(pipeline: PipelineId, tier: Tier, fromFrame: boolean): ClipEngine[] {
   let order: ClipEngine[];
-  if (FROM_FRAME.includes(pipeline) || fromFrame) order = ["minimax", "runware", "seedance", "kling", "seedance-fal", "n8n"];
-  else if (FOOTAGE.includes(pipeline)) order = ["seedance", "seedance-fal", "runware", "kling", "minimax", "n8n"];
-  else order = ["seedance", "runware", "minimax", "kling", "seedance-fal", "n8n"];
+  if (FROM_FRAME.includes(pipeline) || fromFrame) order = ["minimax", "runware", "seedance", "wan", "kling", "seedance-fal", "ltx", "n8n"];
+  else if (FOOTAGE.includes(pipeline)) order = ["seedance", "wan", "seedance-fal", "runware", "hunyuan", "kling", "minimax", "ltx", "n8n"];
+  else order = ["seedance", "wan", "runware", "minimax", "hunyuan", "kling", "seedance-fal", "ltx", "n8n"];
   /* Credit: prepaid credit before anything paid per use — the Runware
      start-up credit, then the MiniMax usage credit on n8n, then MiniMax's own
      API on its key. */
-  const prepaid: ClipEngine[] = ["runware", "n8n", "minimax"];
+  const prepaid: ClipEngine[] = ["wan", "hunyuan", "ltx", "runware", "n8n", "minimax"];
   if (tier === "credit") order = [...prepaid, ...order.filter((engine) => !prepaid.includes(engine))];
-  /* Economy: Runware's credit and direct MiniMax first, wherever they can make the scene. */
-  if (tier === "economy") order = ["runware", "minimax", ...order.filter((engine) => engine !== "minimax" && engine !== "runware")];
+  /* Economy: the GPU box's fast model, Runware's credit and direct MiniMax first, wherever they can make the scene. */
+  if (tier === "economy") {
+    const first: ClipEngine[] = ["ltx", "wan", "runware", "minimax"];
+    order = [...first, ...order.filter((engine) => !first.includes(engine))];
+  }
   return order;
 }
 
@@ -212,16 +253,17 @@ export function anyClipEngine(env: Env = process.env): boolean {
   return CLIP_ENGINES.some((engine) => ENGINES[engine].configured(env));
 }
 
-/* Whether a voice line can be spoken here without n8n: MiniMax speech on
-   Runware (RUNWARE_API_KEY) or on MiniMax's own API (MINIMAX_API_KEY). */
-export const canSpeak = (env: Env = process.env) => Boolean(env.RUNWARE_API_KEY || env.MINIMAX_API_KEY);
+/* Whether a voice line can be spoken here without n8n: Kokoro on our own GPU
+   box, MiniMax speech on Runware (RUNWARE_API_KEY) or on MiniMax's own API
+   (MINIMAX_API_KEY). */
+export const canSpeak = (env: Env = process.env) => Boolean(env.RUNWARE_API_KEY || env.MINIMAX_API_KEY || gpu(env));
 
 /* Voice lines: Runware's MiniMax speech whenever it is connected (prepaid);
    otherwise on the "credit" tier the n8n route (MiniMax speech on the usage
    credit) whenever it is connected, then MiniMax's own speech API with
    MINIMAX_API_KEY, or n8n when that is all there is. */
 export function voiceDirect(env: Env = process.env, tier: Tier = tierFrom(env), n8nPaused = false): boolean {
-  if (env.RUNWARE_API_KEY) return true;
+  if (env.RUNWARE_API_KEY || gpu(env)) return true;
   if (!env.MINIMAX_API_KEY) return false;
   return n8nPaused || !(tier === "credit" && ENGINES.n8n.configured(env));
 }
@@ -231,6 +273,7 @@ export function voiceDirect(env: Env = process.env, tier: Tier = tierFrom(env), 
    own lip sync, avatar, music and compose rows use. */
 export function providerOf(engine: ClipEngine, id: string): string {
   if (engine === "runware") return `runware:${id}`;
+  if (GPU_ENGINES.includes(engine)) return `gpu:${engine}:${id}`;
   if (engine === "h3-ref" || engine === "seedance-ref") return `rwref:${engine}:${id}`;
   return engine === "minimax" ? `minimax:${id}` : engine === "seedance-fal" ? `fal-clip:${id}` : engine === "n8n" ? "n8n:minimax" : `hf:${engine}:${id}`;
 }
@@ -242,6 +285,8 @@ export function parseProvider(value: string | null | undefined): { engine: ClipE
   if (v.startsWith("runware:")) return { engine: "runware", id: v.slice(8) };
   const ref = v.match(/^rwref:(h3-ref|seedance-ref):(.+)$/);
   if (ref) return { engine: ref[1] as ClipEngine, id: ref[2] };
+  const own = v.match(/^gpu:(wan|hunyuan|ltx):([0-9a-f]{32})$/);
+  if (own) return { engine: own[1] as ClipEngine, id: own[2] };
   const hf = v.match(/^hf:(seedance|kling):(.+)$/);
   if (hf) return { engine: hf[1] as ClipEngine, id: hf[2] };
   return null;

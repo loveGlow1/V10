@@ -35,6 +35,9 @@ export const LIPSYNC_COST = 3;
 export const AVATAR_COST = 6;
 export const MUSIC_COST = 2;
 export const COMPOSE_COST = 1;
+/* Our own GPU box (lib/gpu-engine.ts) is paid by the hour: its lip sync
+   (LatentSync) and music (ACE-Step) are charged flat, below the hosted line. */
+export const GPU_LINE_COST = { lipsync: 2, music: 1 } as const;
 
 export type EngineId = "video" | "image" | "avatar" | "voice" | "music" | "compose";
 export type EngineHealth = "available" | "not-configured" | "no-adapter";
@@ -52,6 +55,7 @@ export const ENGINE_LABEL: Record<EngineId, string> = {
 };
 
 type Env = Record<string, string | undefined>;
+const gpuConfigured = (env: Env) => Boolean(/^https:\/\//.test((env.GPU_ENGINE_URL ?? "").trim()) && env.GPU_ENGINE_TOKEN);
 const n8nConfigured = (env: Env) => Boolean((env.N8N_VIDEO_WEBHOOK_URL || env.N8N_WEBHOOK_URL) && env.N8N_WEBHOOK_TOKEN);
 export const falConfigured = (env: Env = process.env) => Boolean(env.FAL_KEY);
 
@@ -106,11 +110,11 @@ export function engineHealth(engine: EngineId, env: Env = process.env): EngineHe
   if (!ADAPTERS[engine]) return "no-adapter";
   const ok =
     engine === "avatar" || engine === "music"
-      ? productionEngine(env) !== null
+      ? productionEngine(env) !== null || gpuConfigured(env)
       : engine === "compose"
         ? true
         : engine === "voice"
-        ? Boolean(env.RUNWARE_API_KEY || env.MINIMAX_API_KEY) || n8nConfigured(env)
+        ? Boolean(env.RUNWARE_API_KEY || env.MINIMAX_API_KEY) || gpuConfigured(env) || n8nConfigured(env)
         : anyClipEngine(env);
   return ok ? "available" : "not-configured";
 }
@@ -169,9 +173,12 @@ export function renderCost(plan: ProductionPlan, env: Env = process.env, quality
     const spoken = Boolean(scene.voiceover.trim()) && plan.cut?.audio !== "original" && plan.cut?.audio !== "none";
     if (!(avatar && isClone(plan.pipeline)) && !scene.source) total += anyClipEngine(env) ? clipCost(firstEngineFor(plan, scene, env, quality, skip)) : CLIP_COST;
     if (spoken) total += VOICE_COST;
-    if (avatar && spoken && line) total += productionJobCost(line, isClone(plan.pipeline) ? "avatar" : "lipsync", scene.duration, tier);
+    if (avatar && spoken && isClone(plan.pipeline) && line) total += productionJobCost(line, "avatar", scene.duration, tier);
+    else if (avatar && spoken && gpuConfigured(env)) total += GPU_LINE_COST.lipsync;
+    else if (avatar && spoken && line) total += productionJobCost(line, "lipsync", scene.duration, tier);
   }
-  if (line && wantsMusic(plan)) total += productionJobCost(line, "music", totalSeconds(plan), tier);
+  if (wantsMusic(plan) && gpuConfigured(env)) total += GPU_LINE_COST.music;
+  else if (line && wantsMusic(plan)) total += productionJobCost(line, "music", totalSeconds(plan), tier);
   total += cutCost(plan, env);
   return total;
 }
@@ -191,8 +198,15 @@ export function productionJobCost(line: ProductionEngine, kind: "lipsync" | "ava
 }
 
 export function readiness(plan: ProductionPlan, env?: Env) {
-  const engines = enginesNeeded(plan).map(({ engine, required }) => ({ engine, required, label: ENGINE_LABEL[engine], health: engineHealth(engine, env) }));
   const line = productionEngine(env ?? process.env);
+  const engines = enginesNeeded(plan).map(({ engine, required }) => ({
+    engine,
+    required,
+    label: ENGINE_LABEL[engine],
+    /* A clone's talking portrait is the hosted line's alone: the GPU box does not make one. */
+    health: engine === "avatar" && isClone(plan.pipeline) && !line ? ("not-configured" as const) : engineHealth(engine, env),
+  }));
+  const gpu = gpuConfigured(env ?? process.env);
   const onCamera = !isClone(plan.pipeline) && plan.scenes.some((scene) => scene.engine === "avatar");
   return {
     engines,
@@ -205,9 +219,11 @@ export function readiness(plan: ProductionPlan, env?: Env) {
           ]
         : line === "runware"
           ? [...(wantsMusic(plan) && plan.scenes.some((scene) => scene.voiceover) ? ["Music is mixed into the MP4, ducked under the voice."] : [])]
+          : gpu
+          ? [...(wantsMusic(plan) && plan.scenes.some((scene) => scene.voiceover) ? ["Music is mixed into the MP4, ducked under the voice."] : [])]
           : [
-              ...(onCamera ? ["On-camera lines are voiced over the clip — lip sync needs RUNWARE_API_KEY or FAL_KEY."] : []),
-              ...(wantsMusic(plan) ? ["Music needs RUNWARE_API_KEY or FAL_KEY; the cut plays with voice only."] : []),
+              ...(onCamera ? ["On-camera lines are voiced over the clip — lip sync needs RUNWARE_API_KEY, FAL_KEY or the GPU engine."] : []),
+              ...(wantsMusic(plan) ? ["Music needs RUNWARE_API_KEY, FAL_KEY or the GPU engine; the cut plays with voice only."] : []),
             ],
   };
 }

@@ -12,7 +12,8 @@
  *                    plan's character lock, at the video's exact aspect
  *   everything else  no frame — text-to-video
  *
- * The keyframe is made with Ideogram 3 (photoreal, exact aspect ratios),
+ * The keyframe is made on our own GPU box (Qwen-Image) when it is connected,
+ * else with Ideogram 3 (photoreal, exact aspect ratios),
  * then Gemini, then OpenAI, then Nano Banana Pro on fal, then MiniMax image-01
  * on the n8n usage credit —
  * whichever is connected first — and kept in video-assets
@@ -20,6 +21,7 @@
  *
  * Server-only. */
 
+import { gpuConfigured, gpuImages } from "@/lib/gpu-engine";
 import { googleKey } from "@/lib/keys";
 import { generateN8nImage, n8nImagesConfigured } from "@/lib/flyers/providers/n8n";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -111,6 +113,8 @@ async function n8nMinimax(prompt: string, aspect: Aspect): Promise<Buffer | null
    enough to make stills. */
 function imageMakers(prompt: string, aspect: Aspect): (() => Promise<Buffer | null>)[] {
   const makers: (() => Promise<Buffer | null>)[] = [];
+  /* Our own GPU box first: open weights, paid by the hour. */
+  if (gpuConfigured()) makers.push(() => gpuStill(prompt, aspect));
   if (process.env.IDEOGRAM_API_KEY) makers.push(() => ideogram(prompt, aspect));
   if (googleKey()) makers.push(() => gemini(prompt, aspect));
   if (process.env.OPENAI_API_KEY) makers.push(() => openai(prompt, aspect));
@@ -123,6 +127,11 @@ function imageMakers(prompt: string, aspect: Aspect): (() => Promise<Buffer | nu
      credit, through the Flier Image workflow. */
   if (n8nImagesConfigured()) makers.push(() => n8nMinimax(prompt, aspect));
   return makers;
+}
+
+async function gpuStill(prompt: string, aspect: Aspect): Promise<Buffer | null> {
+  const [image] = await gpuImages({ model: "qwen", prompt, shape: aspect, n: 1, negative: "text, watermark, logo, extra fingers, deformed hands, cartoon, illustration" });
+  return image ?? null;
 }
 
 async function runwareStill(prompt: string, aspect: Aspect): Promise<Buffer | null> {

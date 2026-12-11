@@ -1,0 +1,593 @@
+"""QuickStark GPU engine: open-source video and image models on one GPU box.
+
+Runs on the Brev H200 (see gpu/README.md). The app talks to it with a bearer
+token (GPU_ENGINE_TOKEN) and it answers in the same shapes as the hosted
+engines, so the clip router and the flier art chain treat it like any other:
+
+  GET  /health                 what is installed, and the queue
+  POST /v1/video               queue a clip     -> {"id"}
+  GET  /v1/jobs/{id}           where it is      -> {"status": running|done|failed, "path"?, "error"?}
+  POST /v1/image               pictures, synchronous -> {"images": [base64 PNG, ...]}
+  POST /v1/speech              a voice line -> MP3 bytes (Kokoro, on the CPU)
+  POST /v1/lipsync             lip sync a clip to its voice line -> {"id"}   (LatentSync)
+  POST /v1/music               an instrumental score             -> {"id"}   (ACE-Step)
+  GET  /files/{name}           a finished clip (unguessable name, no token)
+
+Video models (all open weights, diffusers):
+  wan       Wan 2.2 A14B: text-to-video, and image-to-video from a first frame. 720p, 16 fps.
+  hunyuan   HunyuanVideo 1.5 (8.3B): text-to-video. 720p, 24 fps.
+  ltx       LTX-Video: fast text- and image-to-video. ~720p, 24 fps.
+Image models:
+  qwen      Qwen-Image (20B): posters, layouts, and the best open lettering.
+  flux      kept as a name for the app's fast tier: Qwen-Image at fewer steps
+            (FLUX.1-schnell was dropped to make room on a 500 GB disk).
+Sound (each in its own Python environment under ~/qs-gpu/envs, run per job;
+installed by gpu/setup-audio.sh):
+  latentsync  LatentSync 1.6: lip sync a clip to a voice line, 512px faces.
+  acestep     ACE-Step v1 3.5B: instrumental music up to 4 minutes.
+Voice:
+  kokoro    Kokoro-82M: voice-overs in English, Spanish, French, Portuguese and
+            Hindi. Runs on the CPU, so a voice line never waits behind a clip.
+
+One GPU, one job at a time. Pipelines not in use are parked in CPU memory so a
+switch takes seconds, not a reload from disk.
+"""
+
+from __future__ import annotations
+
+import base64
+import gc
+import hmac
+import io
+import json
+import logging
+import os
+import queue
+import threading
+import time
+import traceback
+import urllib.request
+import uuid
+from collections import OrderedDict
+from pathlib import Path
+from typing import Literal, Optional
+
+import torch
+from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+
+log = logging.getLogger("qs-gpu")
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+
+TOKEN = os.environ.get("GPU_ENGINE_TOKEN", "")
+OUT = Path(os.environ.get("GPU_OUT_DIR", str(Path.home() / "qs-gpu-out")))
+OUT.mkdir(parents=True, exist_ok=True)
+# Pipelines kept parked in CPU RAM besides the one on the GPU.
+PARKED = int(os.environ.get("GPU_PARKED_MODELS", "2"))
+# Finished clips are deleted after this many hours (the app copies them into its own storage).
+KEEP_HOURS = float(os.environ.get("GPU_KEEP_HOURS", "48"))
+
+NEGATIVE = (
+    "blurry, low quality, distorted face, warped hands, extra fingers, deformed, jpeg artifacts, "
+    "text, watermark, logo, subtitles, static frame, worst quality"
+)
+
+# Width x height per aspect. Wan and Hunyuan want multiples of 16, LTX of 32.
+SIZES = {
+    "wan": {"16:9": (1280, 720), "9:16": (720, 1280), "1:1": (960, 960), "4:5": (832, 1040)},
+    "hunyuan": {"16:9": (1280, 720), "9:16": (720, 1280), "1:1": (960, 960), "4:5": (832, 1040)},
+    "ltx": {"16:9": (1280, 704), "9:16": (704, 1280), "1:1": (960, 960), "4:5": (768, 960)},
+}
+FPS = {"wan": 16, "hunyuan": 24, "ltx": 24}
+
+
+def frames_for(model: str, seconds: float) -> int:
+    fps = FPS[model]
+    if model == "wan":  # 4k+1, trained at 81
+        n = max(33, min(81, int(round(seconds * fps))))
+        return min(81, -(-(n - 1) // 4) * 4 + 1)
+    if model == "hunyuan":  # 4k+1, up to 129
+        n = max(33, min(129, int(round(seconds * fps))))
+        return min(129, -(-(n - 1) // 4) * 4 + 1)
+    n = max(41, min(257, int(round(seconds * fps))))  # ltx: 8k+1
+    return min(257, -(-(n - 1) // 8) * 8 + 1)
+
+
+# ── Pipelines ─────────────────────────────────────────────────────────────
+
+
+HUNYUAN_REPO = "hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-720p_t2v"
+
+
+def _load(name: str):
+    import diffusers as D
+
+    bf16 = torch.bfloat16
+    if name in ("wan", "wan-i2v"):
+        repo = "Wan-AI/Wan2.2-T2V-A14B-Diffusers" if name == "wan" else "Wan-AI/Wan2.2-I2V-A14B-Diffusers"
+        vae = D.AutoencoderKLWan.from_pretrained(repo, subfolder="vae", torch_dtype=torch.float32)
+        cls = D.WanPipeline if name == "wan" else D.WanImageToVideoPipeline
+        return cls.from_pretrained(repo, vae=vae, torch_dtype=bf16)
+    if name == "hunyuan":
+        pipe = D.HunyuanVideo15Pipeline.from_pretrained(HUNYUAN_REPO, torch_dtype=bf16)
+        try:
+            pipe.vae.enable_tiling()
+        except Exception:
+            pass
+        return pipe
+    if name == "ltx":
+        return D.LTXPipeline.from_pretrained("Lightricks/LTX-Video", torch_dtype=bf16)
+    if name == "ltx-i2v":
+        return D.LTXImageToVideoPipeline.from_pretrained("Lightricks/LTX-Video", torch_dtype=bf16)
+    if name == "qwen":
+        return D.DiffusionPipeline.from_pretrained("Qwen/Qwen-Image", torch_dtype=bf16)
+    raise ValueError(f"unknown model {name}")
+
+
+class Pipes:
+    """One pipeline on the GPU, a few parked in CPU RAM, the rest on disk."""
+
+    def __init__(self) -> None:
+        self.cache: "OrderedDict[str, object]" = OrderedDict()
+        self.on_gpu: Optional[str] = None
+
+    def get(self, name: str):
+        if self.on_gpu == name:
+            self.cache.move_to_end(name)
+            return self.cache[name]
+        if self.on_gpu is not None:
+            self.cache[self.on_gpu].to("cpu")
+            self.on_gpu = None
+        if name not in self.cache:
+            log.info("loading %s", name)
+            self.cache[name] = _load(name)
+        self.cache.move_to_end(name)
+        while len(self.cache) > PARKED + 1:
+            old, _ = self.cache.popitem(last=False)
+            log.info("unloading %s", old)
+        gc.collect()
+        torch.cuda.empty_cache()
+        self.cache[name].to("cuda")
+        self.on_gpu = name
+        return self.cache[name]
+
+
+    def release(self) -> None:
+        """Moves the pipeline off the GPU, for a job that runs in its own process."""
+        if self.on_gpu is not None:
+            self.cache[self.on_gpu].to("cpu")
+            self.on_gpu = None
+            gc.collect()
+            torch.cuda.empty_cache()
+
+
+PIPES = Pipes()
+GPU_LOCK = threading.Lock()
+
+
+def fetch_image(url: str):
+    from PIL import Image
+
+    req = urllib.request.Request(url, headers={"User-Agent": "qs-gpu"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        data = r.read(25 * 1024 * 1024)
+    return Image.open(io.BytesIO(data)).convert("RGB")
+
+
+def fit_frame(image, width: int, height: int):
+    """Cover-crop a first frame to the clip's exact size."""
+    from PIL import ImageOps
+
+    return ImageOps.fit(image, (width, height))
+
+
+def render_video(job: dict) -> Path:
+    from diffusers.utils import export_to_video
+
+    model, prompt, aspect = job["model"], job["prompt"], job["aspect"]
+    image = fetch_image(job["image_url"]) if job.get("image_url") else None
+    width, height = SIZES[model][aspect]
+    if image is not None:
+        # From a frame, the frame decides the shape: keep its orientation.
+        w, h = image.size
+        width, height = (SIZES[model]["16:9"] if w > h * 1.15 else SIZES[model]["9:16"] if h > w * 1.15 else SIZES[model]["1:1"])
+        image = fit_frame(image, width, height)
+    frames = frames_for(model, float(job["seconds"]))
+    g = torch.Generator("cuda").manual_seed(int(job.get("seed") or time.time()) % (2**31))
+
+    if model == "wan":
+        pipe = PIPES.get("wan-i2v" if image is not None else "wan")
+        kw = dict(prompt=prompt, negative_prompt=NEGATIVE, height=height, width=width, num_frames=frames, num_inference_steps=40, generator=g)
+        if image is not None:
+            out = pipe(image=image, guidance_scale=3.5, **kw)
+        else:
+            out = pipe(guidance_scale=4.0, guidance_scale_2=3.0, **kw)
+    elif model == "hunyuan":
+        pipe = PIPES.get("hunyuan")
+        out = pipe(prompt=prompt, height=height, width=width, num_frames=frames, num_inference_steps=50, generator=g)
+    else:
+        pipe = PIPES.get("ltx-i2v" if image is not None else "ltx")
+        kw = dict(prompt=prompt, negative_prompt=NEGATIVE, height=height, width=width, num_frames=frames, num_inference_steps=50, generator=g)
+        out = pipe(image=image, **kw) if image is not None else pipe(**kw)
+
+    path = OUT / f"{job['id']}.mp4"
+    export_to_video(out.frames[0], str(path), fps=FPS[model])
+    return path
+
+
+def render_images(model: str, prompt: str, width: int, height: int, n: int, negative: str) -> list[bytes]:
+    g = torch.Generator("cuda").manual_seed(int(time.time()) % (2**31))
+    # "flux" is the fast tier: the same Qwen-Image, at half the steps.
+    pipe = PIPES.get("qwen")
+    steps = 40 if model == "qwen" else 20
+    images = pipe(prompt=prompt, negative_prompt=negative or " ", width=width, height=height, num_inference_steps=steps, true_cfg_scale=4.0, num_images_per_prompt=n, generator=g).images
+    out = []
+    for image in images:
+        buf = io.BytesIO()
+        image.save(buf, format="PNG")
+        out.append(buf.getvalue())
+    return out
+
+
+# ── Voice ─────────────────────────────────────────────────────────────────
+
+# Kokoro's voices are named <language><gender>_<name>; the first letter is the
+# language its pipeline speaks: American and British English, Spanish, French,
+# Hindi, Portuguese.
+VOICE_LANGS = set("abefhp")
+_SPEECH: dict[str, object] = {}
+_SPEECH_LOCK = threading.Lock()
+
+
+def speech_pipeline(lang: str):
+    from kokoro import KPipeline
+
+    if lang not in _SPEECH:
+        try:
+            _SPEECH[lang] = KPipeline(lang_code=lang, repo_id="hexgrad/Kokoro-82M", device="cpu")
+        except TypeError:  # an older kokoro without device/repo_id
+            _SPEECH[lang] = KPipeline(lang_code=lang)
+    return _SPEECH[lang]
+
+
+def speak(text: str, voice: str, speed: float) -> bytes:
+    import subprocess
+
+    import numpy as np
+
+    with _SPEECH_LOCK:
+        pipe = speech_pipeline(voice[0])
+        chunks = [np.asarray(audio, dtype=np.float32) for _, _, audio in pipe(text, voice=voice, speed=speed) if audio is not None]
+    if not chunks:
+        raise ValueError("Kokoro produced no audio.")
+    pcm = (np.clip(np.concatenate(chunks), -1, 1) * 32767).astype("<i2").tobytes()
+    mp3 = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "s16le", "-ar", "24000", "-ac", "1", "-i", "pipe:0",
+         "-ar", "44100", "-b:a", "128k", "-f", "mp3", "pipe:1"],
+        input=pcm, capture_output=True, check=True, timeout=120,
+    )
+    return mp3.stdout
+
+
+# ── Lip sync and music (separate environments) ─────────────────────────────
+
+import shutil
+import subprocess
+import tempfile
+
+HOME = Path(__file__).resolve().parent
+ENVS = HOME / "envs"
+LATENTSYNC = HOME / "LatentSync"
+
+
+def audio_installed() -> dict:
+    return {
+        "lipsync": (ENVS / "latentsync" / "bin" / "python").exists() and (LATENTSYNC / "checkpoints" / "latentsync_unet.pt").exists(),
+        "music": (ENVS / "acestep" / "bin" / "python").exists(),
+    }
+
+
+def download(url: str, path: Path) -> None:
+    req = urllib.request.Request(url, headers={"User-Agent": "qs-gpu"})
+    with urllib.request.urlopen(req, timeout=120) as r, open(path, "wb") as f:
+        shutil.copyfileobj(r, f, length=1 << 20)
+
+
+def seconds_of(path: Path) -> float:
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)], capture_output=True, text=True, check=True)
+    return float(out.stdout.strip())
+
+
+def ff(*args: str) -> None:
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *args], check=True, timeout=600)
+
+
+def render_lipsync(job: dict) -> Path:
+    """The clip's mouth moved to its own voice line. Never "bounce": a line
+    that runs longer than its clip loops the picture forward; a shorter one is
+    padded with silence, so the scene keeps its length."""
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        download(job["video_url"], t / "in.mp4")
+        download(job["audio_url"], t / "in.audio")
+        clip, line = seconds_of(t / "in.mp4"), seconds_of(t / "in.audio")
+        if job.get("mode") == "loop" and line > clip:
+            ff("-stream_loop", "-1", "-i", str(t / "in.mp4"), "-t", f"{line:.3f}", "-an", "-r", "25", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(t / "video.mp4"))
+            length = line
+        else:
+            ff("-i", str(t / "in.mp4"), "-an", "-r", "25", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(t / "video.mp4"))
+            length = clip
+        ff("-i", str(t / "in.audio"), "-af", f"apad,atrim=0:{length:.3f}", "-ar", "16000", "-ac", "1", str(t / "audio.wav"))
+        out = OUT / f"{job['id']}.mp4"
+        subprocess.run(
+            [str(ENVS / "latentsync" / "bin" / "python"), "-m", "scripts.inference",
+             "--unet_config_path", "configs/unet/stage2_512.yaml",
+             "--inference_ckpt_path", "checkpoints/latentsync_unet.pt",
+             "--inference_steps", "20", "--guidance_scale", "1.5", "--enable_deepcache",
+             "--video_path", str(t / "video.mp4"), "--audio_path", str(t / "audio.wav"), "--video_out_path", str(t / "out.mp4")],
+            cwd=LATENTSYNC, check=True, timeout=3600, capture_output=True, text=True,
+        )
+        # Re-encoded with the line at full quality, the way the app's cut expects it.
+        ff("-i", str(t / "out.mp4"), "-i", str(t / "in.audio"), "-map", "0:v", "-map", "1:a", "-t", f"{length:.3f}",
+           "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-af", "apad", str(out))
+    return out
+
+
+def render_music(job: dict) -> Path:
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        subprocess.run(
+            [str(ENVS / "acestep" / "bin" / "python"), str(HOME / "music_runner.py"),
+             "--prompt", job["prompt"], "--seconds", str(job["seconds"]), "--out", str(t)],
+            check=True, timeout=3600, capture_output=True, text=True,
+        )
+        made = sorted((p for p in t.rglob("*") if p.suffix.lower() in (".wav", ".flac", ".mp3", ".ogg")), key=lambda p: p.stat().st_mtime)
+        if not made:
+            raise RuntimeError("ACE-Step made no audio file.")
+        out = OUT / f"{job['id']}.mp3"
+        ff("-i", str(made[-1]), "-t", str(job["seconds"]), "-ar", "44100", "-b:a", "192k", str(out))
+    return out
+
+
+def run_job(job: dict) -> Path:
+    kind = job.get("kind", "video")
+    if kind == "video":
+        return render_video(job)
+    PIPES.release()  # the sound models run in their own process and need the room
+    try:
+        return render_lipsync(job) if kind == "lipsync" else render_music(job)
+    except subprocess.CalledProcessError as e:
+        raise RuntimeError(((e.stderr or "") + (e.stdout or ""))[-400:] or str(e)) from None
+
+
+# ── Jobs ──────────────────────────────────────────────────────────────────
+
+JOBS: dict[str, dict] = {}
+JOBS_FILE = OUT / "jobs.json"
+QUEUE: "queue.Queue[str]" = queue.Queue()
+
+
+def save_jobs() -> None:
+    tmp = JOBS_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(JOBS))
+    tmp.replace(JOBS_FILE)
+
+
+def load_jobs() -> None:
+    if not JOBS_FILE.exists():
+        return
+    try:
+        JOBS.update(json.loads(JOBS_FILE.read_text()))
+    except Exception:
+        return
+    for job_id, job in JOBS.items():
+        # A restart mid-render: run it again rather than leave it hanging.
+        if job["status"] == "running":
+            QUEUE.put(job_id)
+
+
+def notify(job: dict) -> None:
+    url = job.get("webhook_url")
+    if not url:
+        return
+    body = json.dumps({"request_id": job["id"], "status": job["status"]}).encode()
+    for attempt in range(3):
+        try:
+            req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
+            urllib.request.urlopen(req, timeout=30).read()
+            return
+        except Exception as e:  # the app also polls, so a lost webhook is recovered
+            log.warning("webhook %s failed (%s)", job["id"], e)
+            time.sleep(5 * (attempt + 1))
+
+
+def worker() -> None:
+    while True:
+        job_id = QUEUE.get()
+        job = JOBS.get(job_id)
+        if not job or job["status"] != "running":
+            continue
+        started = time.time()
+        try:
+            with GPU_LOCK:
+                path = run_job(job)
+            job.update(status="done", path=f"/files/{path.name}")
+            log.info("job %s done in %.0fs", job_id, time.time() - started)
+        except Exception as e:
+            traceback.print_exc()
+            job.update(status="failed", error=f"{type(e).__name__}: {e}"[:500])
+            torch.cuda.empty_cache()
+        job["finished_at"] = time.time()
+        save_jobs()
+        threading.Thread(target=notify, args=(dict(job),), daemon=True).start()
+
+
+def sweeper() -> None:
+    while True:
+        cutoff = time.time() - KEEP_HOURS * 3600
+        for job_id, job in list(JOBS.items()):
+            if job.get("finished_at", time.time()) < cutoff:
+                (OUT / f"{job_id}.mp4").unlink(missing_ok=True)
+                (OUT / f"{job_id}.mp3").unlink(missing_ok=True)
+                JOBS.pop(job_id, None)
+        save_jobs()
+        time.sleep(3600)
+
+
+# ── HTTP ──────────────────────────────────────────────────────────────────
+
+app = FastAPI(title="QuickStark GPU engine")
+
+
+def auth(authorization: str = Header(default="")) -> None:
+    if not TOKEN:
+        raise HTTPException(503, "GPU_ENGINE_TOKEN is not set on the GPU box.")
+    if not hmac.compare_digest(authorization.encode(), f"Bearer {TOKEN}".encode()):
+        raise HTTPException(401, "Unauthorised.")
+
+
+class VideoIn(BaseModel):
+    model: Literal["wan", "hunyuan", "ltx"]
+    prompt: str = Field(min_length=1, max_length=4000)
+    seconds: float = Field(default=5, ge=1, le=12)
+    aspect: Literal["16:9", "9:16", "1:1", "4:5"] = "16:9"
+    image_url: Optional[str] = None
+    webhook_url: Optional[str] = None
+    key: Optional[str] = None
+    seed: Optional[int] = None
+
+
+class ImageIn(BaseModel):
+    model: Literal["qwen", "flux"] = "qwen"
+    prompt: str = Field(min_length=1, max_length=4000)
+    width: int = Field(default=1024, ge=256, le=2048)
+    height: int = Field(default=1024, ge=256, le=2048)
+    n: int = Field(default=1, ge=1, le=4)
+    negative: str = ""
+
+
+@app.get("/health")
+def health() -> dict:
+    gpu = torch.cuda.get_device_name(0) if torch.cuda.is_available() else None
+    waiting = sum(1 for j in JOBS.values() if j["status"] == "running")
+    video = ["wan", "ltx"] + (["hunyuan"] if os.environ.get("GPU_ENABLE_HUNYUAN") != "0" else [])
+    return {"ok": True, "gpu": gpu, "video": video, "voice": ["kokoro"], **audio_installed(), "image": ["qwen", "flux"], "on_gpu": PIPES.on_gpu, "queued": waiting}
+
+
+@app.post("/v1/video", dependencies=[Depends(auth)])
+def submit_video(body: VideoIn) -> dict:
+    if body.model == "hunyuan" and os.environ.get("GPU_ENABLE_HUNYUAN") == "0":
+        # Turned off on this box; the app hands the scene to its next engine.
+        raise HTTPException(400, "HunyuanVideo is not installed on this box.")
+    if body.model == "hunyuan" and body.image_url:
+        raise HTTPException(400, "HunyuanVideo here is text-to-video only.")
+    if body.image_url and not body.image_url.startswith("https://"):
+        raise HTTPException(400, "image_url must be https.")
+    if body.webhook_url and not body.webhook_url.startswith("https://"):
+        raise HTTPException(400, "webhook_url must be https.")
+    # The same key twice is the same job (a retried submit), never a second render.
+    if body.key:
+        for job in JOBS.values():
+            if job.get("key") == body.key and job["status"] != "failed":
+                return {"id": job["id"]}
+    job_id = uuid.uuid4().hex
+    JOBS[job_id] = {**body.model_dump(), "id": job_id, "status": "running", "created_at": time.time()}
+    save_jobs()
+    QUEUE.put(job_id)
+    return {"id": job_id}
+
+
+@app.get("/v1/jobs/{job_id}", dependencies=[Depends(auth)])
+def job_status(job_id: str) -> dict:
+    job = JOBS.get(job_id)
+    if not job:
+        raise HTTPException(404, "No such job.")
+    return {k: job.get(k) for k in ("id", "status", "path", "error", "model", "kind")}
+
+
+@app.post("/v1/image", dependencies=[Depends(auth)])
+def make_images(body: ImageIn) -> dict:
+    width, height = body.width // 16 * 16, body.height // 16 * 16
+    # Waits behind a clip that is rendering; the app's own timeout decides how long.
+    with GPU_LOCK:
+        images = render_images(body.model, body.prompt, width, height, body.n, body.negative)
+    return {"images": [base64.b64encode(b).decode() for b in images]}
+
+
+class LipsyncIn(BaseModel):
+    video_url: str
+    audio_url: str
+    mode: Literal["cut_off", "loop"] = "cut_off"
+    webhook_url: Optional[str] = None
+    key: Optional[str] = None
+
+
+class MusicIn(BaseModel):
+    prompt: str = Field(min_length=1, max_length=1000)
+    seconds: float = Field(default=30, ge=5, le=240)
+    webhook_url: Optional[str] = None
+    key: Optional[str] = None
+
+
+def queue_job(kind: str, fields: dict) -> dict:
+    for name in ("video_url", "audio_url", "webhook_url"):
+        value = fields.get(name)
+        if value and not str(value).startswith("https://"):
+            raise HTTPException(400, f"{name} must be https.")
+    key = fields.get("key")
+    if key:
+        for job in JOBS.values():
+            if job.get("key") == key and job["status"] != "failed":
+                return {"id": job["id"]}
+    job_id = uuid.uuid4().hex
+    JOBS[job_id] = {**fields, "kind": kind, "id": job_id, "status": "running", "created_at": time.time()}
+    save_jobs()
+    QUEUE.put(job_id)
+    return {"id": job_id}
+
+
+@app.post("/v1/lipsync", dependencies=[Depends(auth)])
+def submit_lipsync(body: LipsyncIn) -> dict:
+    if not audio_installed()["lipsync"]:
+        raise HTTPException(400, "Lip sync is not installed on this box (gpu/setup-audio.sh).")
+    return queue_job("lipsync", body.model_dump())
+
+
+@app.post("/v1/music", dependencies=[Depends(auth)])
+def submit_music(body: MusicIn) -> dict:
+    if not audio_installed()["music"]:
+        raise HTTPException(400, "Music is not installed on this box (gpu/setup-audio.sh).")
+    return queue_job("music", body.model_dump())
+
+
+class SpeechIn(BaseModel):
+    text: str = Field(min_length=1, max_length=3000)
+    voice: str = Field(pattern=r"^[abefhp][fm]_[a-z]+$")
+    speed: float = Field(default=1.0, ge=0.5, le=2.0)
+
+
+@app.post("/v1/speech", dependencies=[Depends(auth)])
+def make_speech(body: SpeechIn):
+    from fastapi.responses import Response
+
+    try:
+        return Response(speak(body.text, body.voice, body.speed), media_type="audio/mpeg")
+    except Exception as e:
+        traceback.print_exc()
+        raise HTTPException(500, f"{type(e).__name__}: {e}"[:300])
+
+
+@app.get("/files/{name}")
+def files(name: str):
+    if not (name.endswith(".mp4") or name.endswith(".mp3")) or "/" in name or ".." in name or len(name) != 36:
+        raise HTTPException(404)
+    path = OUT / name
+    if not path.exists():
+        raise HTTPException(404)
+    return FileResponse(path, media_type="video/mp4" if name.endswith(".mp4") else "audio/mpeg")
+
+
+load_jobs()
+threading.Thread(target=worker, daemon=True).start()
+threading.Thread(target=sweeper, daemon=True).start()

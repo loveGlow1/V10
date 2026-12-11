@@ -1,5 +1,5 @@
-/* Where Runware reports a production-line job — a lip sync, a talking
- * portrait or the music (lib/video/production.ts).
+/* Where Runware — and our own GPU box — report a production-line job: a lip
+ * sync, a talking portrait or the music (lib/video/production.ts).
  *
  * No session: Runware is calling. Two checks before anything is written:
  *
@@ -15,8 +15,8 @@ import { NextResponse } from "next/server";
 
 import { createSupabaseServiceClient } from "@/lib/supabase-service";
 import { parseJobKey, verifyFalToken } from "@/lib/video/fal";
-import { settleRunwareLineJob } from "@/lib/video/line-results";
-import { lineTaskOf } from "@/lib/video/production";
+import { settleGpuLineJob, settleRunwareLineJob } from "@/lib/video/line-results";
+import { gpuLineOf, lineTaskOf } from "@/lib/video/production";
 
 export const maxDuration = 120;
 
@@ -36,9 +36,17 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const query = service.from("video_renders").select("provider, status").eq("video_id", id).eq("version", version).eq("engine", job.engine);
   const { data: row } = await (job.scene === null ? query.is("scene", null) : query.eq("scene", job.scene)).maybeSingle();
   const taskUUID = lineTaskOf(row?.provider);
-  /* Not waiting on this task any more: acknowledged, so Runware stops. */
-  if (!row || row.status !== "running" || !taskUUID) return NextResponse.json({ ok: true, ignored: true });
-  const body = (await request.json().catch(() => null)) as { data?: { taskUUID?: unknown }[]; taskUUID?: unknown } | null;
+  const gpuJob = gpuLineOf(row?.provider);
+  /* Not waiting on this task any more: acknowledged, so the engine stops. */
+  if (!row || row.status !== "running" || !(taskUUID || gpuJob)) return NextResponse.json({ ok: true, ignored: true });
+  const body = (await request.json().catch(() => null)) as { data?: { taskUUID?: unknown }[]; taskUUID?: unknown; request_id?: unknown } | null;
+
+  /* The GPU box names its job; the box is then asked, never the body believed. */
+  if (gpuJob) {
+    if (String(body?.request_id ?? "") !== gpuJob) return NextResponse.json({ ok: true, ignored: true });
+    const result = await settleGpuLineJob(service, { videoId: id, version, job, provider: row.provider, origin: url.origin });
+    return NextResponse.json({ ok: true, ...(result === "running" ? { pending: true } : {}) });
+  }
   const named = String(body?.taskUUID ?? body?.data?.[0]?.taskUUID ?? "");
   if (named && named !== taskUUID) return NextResponse.json({ ok: true, ignored: true });
 

@@ -83,6 +83,13 @@ async function runProvider(p: Provider, req: FlyerRequest, n: number): Promise<G
       images = await runwareImages({ prompt, shape, n });
       break;
     }
+    case 'gpu-qwen':
+    case 'gpu-flux': {
+      const { gpuImages } = await import('@/lib/gpu-engine');
+      const shape = format === 'story' ? '9:16' : format === 'square' ? '1:1' : format === 'landscape' ? '3:2' : '2:3';
+      images = await gpuImages({ model: p === 'gpu-qwen' ? 'qwen' : 'flux', prompt, shape, n, negative: NEGATIVE });
+      break;
+    }
     case 'minimax-image':
       images = await generateMiniMaxImage({ prompt, format, n, large: req.stage === 'final' });
       break;
