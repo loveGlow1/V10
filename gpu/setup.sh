@@ -16,6 +16,11 @@ cp "$HERE/server.py" "$HERE/requirements.txt" "$HERE/music_runner.py" "$APP/"
 
 sudo apt-get update -y
 sudo apt-get install -y python3-venv python3-dev ffmpeg git espeak-ng
+# cloudflared: the box's own tunnel to the internet (see server.py, Tunnel).
+if ! command -v cloudflared >/dev/null; then
+  curl -fsSL -o /tmp/cloudflared.deb https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb
+  sudo dpkg -i /tmp/cloudflared.deb && rm -f /tmp/cloudflared.deb
+fi
 
 cd "$APP"
 [ -d .venv ] || python3 -m venv .venv
