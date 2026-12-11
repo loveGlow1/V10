@@ -17,7 +17,7 @@ engine: clips go through the clip router, pictures through the flier chains.
 In the Brev console open the instance, then its Jupyter terminal:
 
 ```bash
-git clone https://github.com/loveGlow1/V10 && bash V10/gpu/setup.sh
+git clone -b claude/gpu-open-models https://github.com/loveGlow1/V10 && bash V10/gpu/setup.sh
 ```
 
 It installs everything, downloads the weights (~250 GB) and starts the

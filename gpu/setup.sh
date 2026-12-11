@@ -2,7 +2,7 @@
 # Installs the QuickStark GPU engine on a fresh GPU box (the Brev H200) and
 # starts it as a service on port 8000. Safe to run again.
 #
-#   git clone https://github.com/loveGlow1/V10 && bash V10/gpu/setup.sh
+#   git clone -b claude/gpu-open-models https://github.com/loveGlow1/V10 && bash V10/gpu/setup.sh
 #
 # Downloads about 250 GB of open model weights; on a fast link, 30–60 minutes.
 # Prints the GPU_ENGINE_TOKEN to set on the app at the end.
