@@ -326,3 +326,33 @@ export async function wakeGpu(): Promise<{ ok: true; power: GpuPower } | { ok: f
     return { ok: false, error: "Could not reach Brev." };
   }
 }
+
+/* ── Live progress ──────────────────────────────────────────────────────── */
+
+export type GpuQueue = { current: { id: string; step: number; total: number; elapsed: number } | null; waiting: string[] };
+let queueCache: { at: number; value: GpuQueue | null } | null = null;
+
+/** What the box is doing now and what waits behind it (GET /v1/queue). Null when it cannot be asked. */
+export async function gpuQueue(): Promise<GpuQueue | null> {
+  if (queueCache && Date.now() - queueCache.at < 4000) return queueCache.value;
+  const base = await liveBase();
+  let value: GpuQueue | null = null;
+  if (base) {
+    value = await fetch(`${base}/v1/queue`, { headers: auth(), signal: AbortSignal.timeout(5000), cache: "no-store" })
+      .then((r) => (r.ok ? (r.json() as Promise<GpuQueue>) : null))
+      .catch(() => null);
+  }
+  queueCache = { at: Date.now(), value };
+  return value;
+}
+
+/** One job's place: its real progress on the GPU, or its place in line (1 = next). Pure. */
+export function jobProgress(queue: GpuQueue | null, id: string): { pct: number; step: number; total: number; elapsed: number } | { position: number } | null {
+  if (!queue) return null;
+  if (queue.current?.id === id) {
+    const { step, total, elapsed } = queue.current;
+    return { pct: total > 0 ? Math.min(99, Math.round((step / total) * 100)) : 0, step, total, elapsed };
+  }
+  const at = queue.waiting.indexOf(id);
+  return at >= 0 ? { position: at + 1 } : null;
+}

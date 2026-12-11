@@ -13,6 +13,7 @@ import { cutCost, readiness, renderCost } from "@/lib/video/engines";
 import { freeExports } from "@/lib/video/free-exports";
 import { FREE_OWN_EXPORTS, ownClipsOnly } from "@/lib/video/pricing";
 import { clipStatus } from "@/lib/video/providers";
+import { gpuQueue, jobProgress } from "@/lib/gpu-engine";
 import { advance, gpuLineOf, lineTaskOf } from "@/lib/video/production";
 import { settleGpuLineJob, settleRunwareLineJob } from "@/lib/video/line-results";
 import { awaitedScene } from "@/lib/video/continuity";
@@ -33,6 +34,13 @@ const DIRECT_STALE_AFTER_MS = 25 * 60 * 1000;
 /* Our own GPU box makes one clip at a time, so a scene can sit in its queue
    behind the others: a whole video's clips get this long. */
 const GPU_STALE_AFTER_MS = 120 * 60 * 1000;
+/* The GPU box's own id for a job, when it is one of its clips or lines. */
+function gpuJobOf(provider: string | null | undefined): string | null {
+  const clip = parseProvider(provider);
+  if (clip && GPU_ENGINES.includes(clip.engine)) return clip.id;
+  return gpuLineOf(provider);
+}
+
 /* Which model is making a job, in words, for the live board — never the
    provider's request id. */
 function modelOf(provider: string | null | undefined): string | null {
@@ -173,6 +181,11 @@ export async function videoState(supabase: SupabaseClient, id: string, origin: s
     await advance(service, id, video.current_version as number, origin);
   }
 
+  /* Real progress for jobs on our own GPU box: which is on the GPU and how
+     far along, and each waiting one's place in line. Asked once per poll. */
+  const gpuIds = (renderRows ?? []).filter((row) => row.status === "running").map((row) => gpuJobOf(row.provider)).filter(Boolean) as string[];
+  const queue = gpuIds.length ? await gpuQueue() : null;
+
   const renders = await Promise.all(
     (renderRows ?? []).map(async (row) => {
       let url: string | null = null;
@@ -183,7 +196,7 @@ export async function videoState(supabase: SupabaseClient, id: string, origin: s
         url = row.output_path;
       }
       /* When it started and when it last changed: the studio shows live times. */
-      return { scene: row.scene, engine: row.engine, status: row.status, error: row.error, url, created_at: row.created_at, updated_at: row.updated_at, model: modelOf(row.provider) };
+      return { scene: row.scene, engine: row.engine, status: row.status, error: row.error, url, created_at: row.created_at, updated_at: row.updated_at, model: modelOf(row.provider), progress: row.status === "running" && gpuJobOf(row.provider) ? jobProgress(queue, gpuJobOf(row.provider)!) : null };
     }),
   );
 

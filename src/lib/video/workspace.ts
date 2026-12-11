@@ -343,7 +343,9 @@ h2{margin:6px 0 10px;font-size:13px;color:var(--mute);font-weight:600;letter-spa
   function job(n){var rs=rows(n);if(!rs.length)return'';if(rs.some(function(x){return x.status==='done'}))return'done';if(rs.some(function(x){return x.status==='failed'})&&!rs.some(function(x){return x.status==='running'}))return'fail';return'run'}
   function running(n){return rows(n).filter(function(x){return x.status==='running'||x.status==='queued'}).sort(function(a,b){return a.created_at<b.created_at?1:-1})[0]||null}
   /* An estimate, never 100 until the clip is in: elapsed over the model's usual time, eased. */
-  function estimate(r){if(!r||!r.created_at)return 3;var s=(Date.now()-Date.parse(r.created_at))/1000;var x=s/expected(r.model);return Math.max(3,Math.min(96,Math.round(100*(1-Math.exp(-2.2*x)))))}
+  /* Where a waiting job stands, in words: its place in the GPU's line, or the scene it continues from. */
+  function waitText(r){if(!r)return'';if(r.progress&&r.progress.position)return r.progress.position===1?'Next on the GPU':'In line \\u00b7 #'+r.progress.position;if(r.status==='queued')return'After the scene before';return''}
+  function estimate(r){if(r&&r.progress&&typeof r.progress.pct==='number')return Math.max(2,r.progress.pct);if(r&&(r.status==='queued'||(r.progress&&r.progress.position)))return 0;if(!r||!r.created_at)return 3;var s=(Date.now()-Date.parse(r.created_at))/1000;var x=s/expected(r.model);return Math.max(3,Math.min(96,Math.round(100*(1-Math.exp(-2.2*x)))))}
   function total(){return scenes.reduce(function(a,s){return a+(s.duration||3)},0)}
   function startedAt(k){var x=0;for(var j=0;j<k;j++)x+=scenes[j].duration||3;return x}
   function show(k){
@@ -395,7 +397,8 @@ h2{margin:6px 0 10px;font-size:13px;color:var(--mute);font-weight:600;letter-spa
     var cls=j==='done'?'done':j==='run'?'run':j==='fail'?'fail':'wait';
     var badge=j==='done'?'<span class="chip ok">\\u2713 Scene '+s.n+'</span>':'<span class="chip">Scene '+s.n+'</span>';
     var err=j==='fail'?((rows(s.n).filter(function(x){return x.status==='failed'&&x.error}).pop()||{}).error||''):'';
-    var mid=j==='run'?'<div class="big" data-pct>'+pct+'%</div><div class="sub" data-el="'+esc(r&&r.created_at||'')+'">Generating\\u2026</div>':j==='fail'?'<div class="sub">Couldn\\u2019t make this scene</div>'+(err?'<div class="err">'+esc(String(err).slice(0,220))+'</div>':''):j===''&&state.video.status==='rendering'?'<div class="sub">In line</div>':'<div class="sub">Waiting</div>';
+    var wt=j==='run'?waitText(r):'';
+    var mid=j==='run'&&wt?'<div class="big" style="font-size:19px" data-pct-wait>'+esc(wt)+'</div><div class="sub">Waiting\\u2026</div>':j==='run'?'<div class="big" data-pct>'+pct+'%</div><div class="sub" data-el="'+esc(r&&r.created_at||'')+'">Generating\\u2026</div>':j==='fail'?'<div class="sub">Couldn\\u2019t make this scene</div>'+(err?'<div class="err">'+esc(String(err).slice(0,220))+'</div>':''):j===''&&state.video.status==='rendering'?'<div class="sub">In line</div>':'<div class="sub">Waiting</div>';
     return'<div class="tile '+cls+'" data-n="'+s.n+'" style="aspect-ratio:'+(RATIO[(state.latest.plan||{}).aspect]||'9 / 16')+'">'
       +(clip?'<video muted loop playsinline autoplay preload="metadata" src="'+esc(clip)+'"></video>':'')
       +'<div class="fx"></div><div class="hud"><div class="top">'+badge+(model?'<span class="chip model">'+esc(model)+'</span>':'')+'</div>'
@@ -412,7 +415,8 @@ h2{margin:6px 0 10px;font-size:13px;color:var(--mute);font-weight:600;letter-spa
     var sum=0;
     scenes.forEach(function(s){var j=job(s.n),p=j==='done'?100:j==='run'?estimate(running(s.n)):0;sum+=p;
       var el=document.querySelector('.tile[data-n="'+s.n+'"]');if(!el||j!=='run')return;var b=el.querySelector('[data-pct]'),bar=el.querySelector('[data-bar]'),sub=el.querySelector('[data-el]');if(b)b.textContent=p+'%';if(bar)bar.style.width=p+'%';
-      if(sub){var at=Date.parse(sub.getAttribute('data-el'));if(at>0){var e=Math.max(0,Math.floor((Date.now()-at)/1000));sub.textContent='Generating \\u00b7 '+Math.floor(e/60)+':'+String(e%60).padStart(2,'0')}}});
+      var rr=running(s.n),pg=rr&&rr.progress;
+      if(sub){var at=Date.parse(sub.getAttribute('data-el'));var e=pg&&typeof pg.elapsed==='number'?pg.elapsed:(at>0?Math.max(0,Math.floor((Date.now()-at)/1000)):0);var clock=Math.floor(e/60)+':'+String(e%60).padStart(2,'0');sub.textContent=pg&&pg.total?'Step '+pg.step+'/'+pg.total+' \\u00b7 '+clock:'Generating \\u00b7 '+clock}});
     var filming=!state.final&&(state.video.status==='rendering'||scenes.some(function(s){return job(s.n)==='run'}));
     var overall=scenes.length?Math.round(sum/scenes.length*(state.final?1:.92)):0;
     $('pct').hidden=!filming;$('pct').textContent=overall+'%';$('meter').hidden=!filming;$('meteri').style.width=Math.max(3,overall)+'%';
