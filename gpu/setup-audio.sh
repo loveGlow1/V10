@@ -31,7 +31,10 @@ echo "== LatentSync (lip sync)"
 [ -d "$APP/LatentSync" ] || git clone --depth 1 https://github.com/bytedance/LatentSync "$APP/LatentSync"
 [ -d "$APP/envs/latentsync" ] || uv venv -q --python 3.10 "$APP/envs/latentsync"
 VIRTUAL_ENV="$APP/envs/latentsync" uv pip install -q $TORCH
-VIRTUAL_ENV="$APP/envs/latentsync" uv pip install -q -r "$APP/LatentSync/requirements.txt"
+# LatentSync pins mediapipe 0.10.11, which PyPI no longer has; the nearest
+# published release takes its place.
+echo "mediapipe==0.10.21" > "$APP/envs/latentsync-overrides.txt"
+VIRTUAL_ENV="$APP/envs/latentsync" uv pip install -q -r "$APP/LatentSync/requirements.txt" --override "$APP/envs/latentsync-overrides.txt"
 (cd "$APP/LatentSync" && hf download ByteDance/LatentSync-1.6 whisper/tiny.pt latentsync_unet.pt --local-dir checkpoints >/dev/null)
 df -h ~ | tail -1
 
