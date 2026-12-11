@@ -4,9 +4,9 @@
  *   GPU_ENGINE_URL     the box's https address (Brev's public port 8000)
  *   GPU_ENGINE_TOKEN   the bearer token gpu/setup.sh printed
  *
- *   POST /v1/video     Wan 2.2, HunyuanVideo, LTX-Video → { id }
+ *   POST /v1/video     Wan 2.2, HunyuanVideo 1.5, LTX-Video → { id }
  *   GET  /v1/jobs/:id  → { status: running | done | failed, path, error }
- *   POST /v1/image     Qwen-Image, FLUX.1-schnell → { images: [base64 PNG] }
+ *   POST /v1/image     Qwen-Image ("flux": its fast tier) → { images: [base64 PNG] }
  *   POST /v1/lipsync   LatentSync: a clip and its voice line → { id }
  *   POST /v1/music     ACE-Step: an instrumental score → { id }
  *   POST /v1/speech    Kokoro: a voice line → MP3

@@ -17,7 +17,7 @@ through to the next one when an engine refuses or fails.
 | `IDEOGRAM_API_KEY` | Ideogram 3: graphic flier art, and the UGC creator keyframe (photoreal, exact aspect) |
 | `OPENAI_API_KEY` | gpt-image-2: photographic flier art, keyframe fallback (`OPENAI_IMAGE_MODEL` overrides the model) |
 | `GEMINI_API_KEY` | Gemini image (Nano Banana Pro): fallback for both |
-| `GPU_ENGINE_URL` + `GPU_ENGINE_TOKEN` | Our own GPU box (`gpu/`, a Brev H200): Wan 2.2, HunyuanVideo and LTX-Video clips, Qwen-Image and FLUX.1-schnell pictures, Kokoro voice-overs (English, Spanish, French, Portuguese, Hindi; other voices stay on MiniMax speech), and LatentSync lip sync and ACE-Step music ahead of the Runware/fal production line (a clone's talking portrait stays there). Paid by the hour, so first on the credit and economy tiers and in the flier chains. See `gpu/README.md`. |
+| `GPU_ENGINE_URL` + `GPU_ENGINE_TOKEN` | Our own GPU box (`gpu/`, a Brev H200): Wan 2.2, HunyuanVideo 1.5 and LTX-Video clips, Qwen-Image pictures, Kokoro voice-overs (English, Spanish, French, Portuguese, Hindi; other voices stay on MiniMax speech), and LatentSync lip sync and ACE-Step music ahead of the Runware/fal production line (a clone's talking portrait stays there). Paid by the hour, so first on the credit and economy tiers and in the flier chains. See `gpu/README.md`. |
 | `UNSPLASH_ACCESS_KEY` | Unsplash photographs: the last resort behind every flier art chain |
 | `VIDEO_QUALITY` | The default tier: unset or `credit` puts n8n (the usage credit) first, `best` ranks by quality, `economy` puts direct MiniMax first. Each video's own **Quality** answer ("MiniMax credit" or "Best") overrides it. |
 | `FLIER_ART=stock` | Keeps fliers on Unsplash only |

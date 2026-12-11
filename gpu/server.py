@@ -15,11 +15,12 @@ engines, so the clip router and the flier art chain treat it like any other:
 
 Video models (all open weights, diffusers):
   wan       Wan 2.2 A14B: text-to-video, and image-to-video from a first frame. 720p, 16 fps.
-  hunyuan   HunyuanVideo: text-to-video. 720p, 24 fps.
+  hunyuan   HunyuanVideo 1.5 (8.3B): text-to-video. 720p, 24 fps.
   ltx       LTX-Video: fast text- and image-to-video. ~720p, 24 fps.
 Image models:
   qwen      Qwen-Image (20B): posters, layouts, and the best open lettering.
-  flux      FLUX.1-schnell: fast photographic stills, 4 steps.
+  flux      kept as a name for the app's fast tier: Qwen-Image at fewer steps
+            (FLUX.1-schnell was dropped to make room on a 500 GB disk).
 Sound (each in its own Python environment under ~/qs-gpu/envs, run per job;
 installed by gpu/setup-audio.sh):
   latentsync  LatentSync 1.6: lip sync a clip to a voice line, 512px faces.
@@ -96,6 +97,9 @@ def frames_for(model: str, seconds: float) -> int:
 # ── Pipelines ─────────────────────────────────────────────────────────────
 
 
+HUNYUAN_REPO = "hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-720p_t2v"
+
+
 def _load(name: str):
     import diffusers as D
 
@@ -106,10 +110,11 @@ def _load(name: str):
         cls = D.WanPipeline if name == "wan" else D.WanImageToVideoPipeline
         return cls.from_pretrained(repo, vae=vae, torch_dtype=bf16)
     if name == "hunyuan":
-        repo = "hunyuanvideo-community/HunyuanVideo"
-        transformer = D.HunyuanVideoTransformer3DModel.from_pretrained(repo, subfolder="transformer", torch_dtype=bf16)
-        pipe = D.HunyuanVideoPipeline.from_pretrained(repo, transformer=transformer, torch_dtype=torch.float16)
-        pipe.vae.enable_tiling()
+        pipe = D.HunyuanVideo15Pipeline.from_pretrained(HUNYUAN_REPO, torch_dtype=bf16)
+        try:
+            pipe.vae.enable_tiling()
+        except Exception:
+            pass
         return pipe
     if name == "ltx":
         return D.LTXPipeline.from_pretrained("Lightricks/LTX-Video", torch_dtype=bf16)
@@ -117,8 +122,6 @@ def _load(name: str):
         return D.LTXImageToVideoPipeline.from_pretrained("Lightricks/LTX-Video", torch_dtype=bf16)
     if name == "qwen":
         return D.DiffusionPipeline.from_pretrained("Qwen/Qwen-Image", torch_dtype=bf16)
-    if name == "flux":
-        return D.FluxPipeline.from_pretrained("black-forest-labs/FLUX.1-schnell", torch_dtype=bf16)
     raise ValueError(f"unknown model {name}")
 
 
@@ -215,12 +218,10 @@ def render_video(job: dict) -> Path:
 
 def render_images(model: str, prompt: str, width: int, height: int, n: int, negative: str) -> list[bytes]:
     g = torch.Generator("cuda").manual_seed(int(time.time()) % (2**31))
-    if model == "qwen":
-        pipe = PIPES.get("qwen")
-        images = pipe(prompt=prompt, negative_prompt=negative or " ", width=width, height=height, num_inference_steps=40, true_cfg_scale=4.0, num_images_per_prompt=n, generator=g).images
-    else:
-        pipe = PIPES.get("flux")
-        images = pipe(prompt=prompt, width=width, height=height, num_inference_steps=4, guidance_scale=0.0, max_sequence_length=256, num_images_per_prompt=n, generator=g).images
+    # "flux" is the fast tier: the same Qwen-Image, at half the steps.
+    pipe = PIPES.get("qwen")
+    steps = 40 if model == "qwen" else 20
+    images = pipe(prompt=prompt, negative_prompt=negative or " ", width=width, height=height, num_inference_steps=steps, true_cfg_scale=4.0, num_images_per_prompt=n, generator=g).images
     out = []
     for image in images:
         buf = io.BytesIO()

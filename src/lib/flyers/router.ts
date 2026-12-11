@@ -20,8 +20,8 @@ const FALLBACK: Record<Provider, Provider[]> = {
      typeset on afterwards, so the background is what it is asked for. */
   'runware-image': ['gpt-image-2', 'ideogram-v3', 'nano-banana-pro', 'minimax-image'],
   /* Our own GPU box: Qwen-Image sets lettering best among open models;
-     FLUX.1-schnell is the fast one. Paid by the hour, so tried first. */
-  'gpu-qwen': ['gpu-flux', 'gpt-image-2', 'ideogram-v3', 'nano-banana-pro', 'minimax-image'],
+     gpu-flux is the same model at fewer steps. Paid by the hour, so tried first. */
+  'gpu-qwen': ['gpt-image-2', 'ideogram-v3', 'nano-banana-pro', 'minimax-image'],
   'gpu-flux': ['gpu-qwen', 'gpt-image-2', 'ideogram-v3', 'nano-banana-pro', 'minimax-image'],
 };
 

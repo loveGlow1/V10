@@ -25,7 +25,7 @@
  *                  from text, 4–6s clips.
  *   wan            Wan 2.2 A14B on our own GPU box (GPU_ENGINE_URL, gpu/).
  *                  Open weights; text- and image-to-video, every aspect, 720p.
- *   hunyuan        HunyuanVideo on the GPU box: text-to-video, every aspect.
+ *   hunyuan        HunyuanVideo 1.5 on the GPU box: text-to-video, every aspect.
  *   ltx            LTX-Video on the GPU box: fast drafts, text or frame.
  *
  * The GPU box is paid by the hour, not per clip, so while it is connected its
@@ -147,7 +147,7 @@ export const ENGINES: Record<ClipEngine, EngineSpec> = {
     configured: gpu,
   },
   hunyuan: {
-    label: "HunyuanVideo (own GPU)",
+    label: "HunyuanVideo 1.5 (own GPU)",
     cost: 3,
     durations: [4, 5],
     textAspects: ALL,

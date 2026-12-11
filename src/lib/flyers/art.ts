@@ -15,7 +15,7 @@
  *   stock     (FLIER_ART=stock on the deployment) → Unsplash only
  *
  * With our own GPU box connected (GPU_ENGINE_URL), it goes first on both:
- * Qwen-Image for graphic art, FLUX.1-schnell for photographs — open models,
+ * Qwen-Image for graphic art and photographs alike — an open model,
  * paid by the hour rather than per picture.
  *
  * and Unsplash ("splash") is the last resort on every chain, so a flier is
@@ -105,7 +105,7 @@ async function make(maker: ArtMaker, prompt: string, format: FlyerFormat, style:
     const { gpuImages } = await import("@/lib/gpu-engine");
     const shape = format === "story" ? "9:16" : format === "square" ? "1:1" : format === "landscape" ? "3:2" : "2:3";
     const [image] = await gpuImages({
-      model: style === "graphic" ? "qwen" : "flux",
+      model: "qwen",
       prompt,
       shape,
       n: 1,

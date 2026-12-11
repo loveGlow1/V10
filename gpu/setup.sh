@@ -4,8 +4,8 @@
 #
 #   git clone -b claude/gpu-open-models https://github.com/loveGlow1/V10 && bash V10/gpu/setup.sh
 #
-# Downloads about 420 GB of open model weights (needs a 500 GB disk); on a fast
-# link, 30–60 minutes. GPU_ENABLE_HUNYUAN=0 in qs-gpu.env skips HunyuanVideo (42 GB).
+# Downloads about 400 GB of open model weights (needs a 500 GB disk); on a fast
+# link, 30–60 minutes. GPU_ENABLE_HUNYUAN=0 in qs-gpu.env skips HunyuanVideo 1.5 (53 GB).
 # Prints the GPU_ENGINE_TOKEN to set on the app at the end.
 set -euo pipefail
 
@@ -32,14 +32,19 @@ fi
 
 # Weights, ahead of the first job so nobody waits on a download.
 export HF_HUB_ENABLE_HF_TRANSFER=1
-REPOS="Wan-AI/Wan2.2-T2V-A14B-Diffusers Wan-AI/Wan2.2-I2V-A14B-Diffusers Lightricks/LTX-Video Qwen/Qwen-Image black-forest-labs/FLUX.1-schnell"
-grep -q '^GPU_ENABLE_HUNYUAN=0' "$APP/qs-gpu.env" 2>/dev/null || REPOS="$REPOS hunyuanvideo-community/HunyuanVideo"
+# Models this box no longer uses, from an earlier setup: HunyuanVideo (replaced
+# by 1.5) and FLUX.1-schnell (Qwen-Image does all pictures). Freed first.
+for old in models--hunyuanvideo-community--HunyuanVideo models--black-forest-labs--FLUX.1-schnell; do
+  rm -rf ~/.cache/huggingface/hub/$old
+done
+REPOS="Wan-AI/Wan2.2-T2V-A14B-Diffusers Wan-AI/Wan2.2-I2V-A14B-Diffusers Lightricks/LTX-Video Qwen/Qwen-Image"
+grep -q '^GPU_ENABLE_HUNYUAN=0' "$APP/qs-gpu.env" 2>/dev/null || REPOS="$REPOS hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-720p_t2v"
 for repo in $REPOS; do
   echo "== $repo"
   case "$repo" in
     # Only the diffusers layout, not the single-file checkpoints at the repo's
-    # root (225 GB of them for LTX, 24 GB for FLUX).
-    Lightricks/LTX-Video|black-forest-labs/FLUX.1-schnell)
+    # root (225 GB of them for LTX).
+    Lightricks/LTX-Video)
       hf download "$repo" --exclude "*.safetensors" >/dev/null
       hf download "$repo" --include "*/*.safetensors" >/dev/null ;;
     *) hf download "$repo" >/dev/null ;;

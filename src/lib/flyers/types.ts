@@ -11,7 +11,7 @@ export type Provider =
   | 'n8n-openai'
   | 'fal-nano-banana'
   | 'runware-image'
-  /* Our own GPU box (lib/gpu-engine.ts): Qwen-Image, the best open lettering, and FLUX.1-schnell. */
+  /* Our own GPU box (lib/gpu-engine.ts): Qwen-Image, the best open lettering; gpu-flux is its fast tier. */
   | 'gpu-qwen'
   | 'gpu-flux';
 
