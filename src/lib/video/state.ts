@@ -8,7 +8,7 @@ import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { createSupabaseServiceClient } from "@/lib/supabase-service";
-import { type ClipEngine, GPU_ENGINES, parseProvider } from "@/lib/video/clip-engines";
+import { type ClipEngine, ENGINES, GPU_ENGINES, parseProvider } from "@/lib/video/clip-engines";
 import { cutCost, readiness, renderCost } from "@/lib/video/engines";
 import { freeExports } from "@/lib/video/free-exports";
 import { FREE_OWN_EXPORTS, ownClipsOnly } from "@/lib/video/pricing";
@@ -33,6 +33,19 @@ const DIRECT_STALE_AFTER_MS = 25 * 60 * 1000;
 /* Our own GPU box makes one clip at a time, so a scene can sit in its queue
    behind the others: a whole video's clips get this long. */
 const GPU_STALE_AFTER_MS = 120 * 60 * 1000;
+/* Which model is making a job, in words, for the live board — never the
+   provider's request id. */
+function modelOf(provider: string | null | undefined): string | null {
+  const clip = parseProvider(provider);
+  if (clip) return ENGINES[clip.engine].label;
+  if (!provider) return null;
+  if (gpuLineOf(provider) || provider === "gpu-line") return "own GPU";
+  if (provider.startsWith("rwline:") || provider === "runware-line") return "Runware";
+  if (provider.startsWith("fal")) return "fal";
+  if (provider.startsWith("n8n")) return "MiniMax-H3 (n8n)";
+  if (provider === "local") return "this server";
+  return null;
+}
 const staleAfter = (engine: ClipEngine) => (GPU_ENGINES.includes(engine) ? GPU_STALE_AFTER_MS : DIRECT_STALE_AFTER_MS);
 /* An upload's preparation runs in one 300s function; past this it is not coming. */
 const PREPARE_STALE_MS = 8 * 60 * 1000;
@@ -170,7 +183,7 @@ export async function videoState(supabase: SupabaseClient, id: string, origin: s
         url = row.output_path;
       }
       /* When it started and when it last changed: the studio shows live times. */
-      return { scene: row.scene, engine: row.engine, status: row.status, error: row.error, url, created_at: row.created_at, updated_at: row.updated_at };
+      return { scene: row.scene, engine: row.engine, status: row.status, error: row.error, url, created_at: row.created_at, updated_at: row.updated_at, model: modelOf(row.provider) };
     }),
   );
 
