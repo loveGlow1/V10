@@ -70,6 +70,18 @@ function linkAt(plan: Pick<ProductionPlan, "scenes" | "cut" | "pipeline">, at: n
   return shared ? before.n : null;
 }
 
+/**
+ * The links a render waits on: only scenes that say they carry straight on
+ * (continues: true). The automatic links — a shared character — are left out
+ * of the render, so every other scene is made at once, together; the planner
+ * and the editor still read continuityLinks for how the cut should flow. Pure.
+ */
+export function renderLinks(plan: Pick<ProductionPlan, "scenes" | "cut" | "pipeline">): Map<number, number> {
+  const links = continuityLinks(plan);
+  for (const scene of plan.scenes) if (scene.continues !== true) links.delete(scene.n);
+  return links;
+}
+
 /** Every waiting scene and the one it waits for. Pure. */
 export function continuityLinks(plan: Pick<ProductionPlan, "scenes" | "cut" | "pipeline">): Map<number, number> {
   const links = new Map<number, number>();

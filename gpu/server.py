@@ -139,7 +139,7 @@ def _lightning(pipe, name: str) -> bool:
 
 
 # What the GPU is doing now, for /v1/queue: the job, and its denoising step.
-CURRENT: dict = {"id": None, "step": 0, "total": 0, "started": 0.0}
+CURRENT: dict = {"id": None, "ids": [], "step": 0, "total": 0, "started": 0.0}
 
 
 def run_pipe(pipe, total: int, **kw):
@@ -470,28 +470,108 @@ def notify(job: dict) -> None:
             time.sleep(5 * (attempt + 1))
 
 
+# ── Batching: a video's scenes, made together ──────────────────────────────
+#
+# A render sends all its scenes within a second or two. Text-to-video Wan
+# scenes of the same shape and length are made in ONE pipeline call — every
+# scene of a video on the GPU at once, all finishing together, the way a
+# hosted studio fans a video out — instead of one after another. A batch that
+# does not fit in memory is split in half until it does. GPU_BATCH (default
+# 10) caps a batch; GPU_BATCH=1 makes scenes one at a time again.
+
+from collections import deque
+
+BATCH_MAX = max(1, int(os.environ.get("GPU_BATCH", "10")))
+GATHER_SECONDS = 2.0
+PENDING: "deque[str]" = deque()
+
+
+def batch_key(job: dict):
+    if job.get("kind", "video") != "video" or job.get("model") != "wan" or job.get("image_url"):
+        return None
+    return (job["aspect"], frames_for("wan", float(job["seconds"])))
+
+
+def render_wan_batch(jobs: list) -> list:
+    """Wan text-to-video for several scenes in one call; one MP4 per scene, in order."""
+    from diffusers.utils import export_to_video
+
+    try:
+        pipe = PIPES.get("wan")
+        fast = getattr(pipe, "_qs_fast", False)
+        steps = 4 if fast else 40
+        aspect, frames = batch_key(jobs[0])
+        width, height = SIZES["wan"][aspect]
+        g = torch.Generator("cuda").manual_seed(int(time.time()) % (2**31))
+        out = run_pipe(
+            pipe, steps,
+            prompt=[j["prompt"] for j in jobs], negative_prompt=[NEGATIVE] * len(jobs),
+            height=height, width=width, num_frames=frames, num_inference_steps=steps, generator=g,
+            guidance_scale=1.0 if fast else 4.0, guidance_scale_2=1.0 if fast else 3.0,
+        )
+    except torch.cuda.OutOfMemoryError:
+        if len(jobs) == 1:
+            raise
+        torch.cuda.empty_cache()
+        half = len(jobs) // 2
+        log.warning("batch of %d did not fit; splitting", len(jobs))
+        return render_wan_batch(jobs[:half]) + render_wan_batch(jobs[half:])
+    paths = []
+    for job, video in zip(jobs, out.frames):
+        path = OUT / f"{job['id']}.mp4"
+        export_to_video(video, str(path), fps=FPS["wan"])
+        paths.append(path)
+    return paths
+
+
+def finish(job: dict, path=None, error: str = "") -> None:
+    if path is not None:
+        job.update(status="done", path=f"/files/{path.name}")
+    else:
+        job.update(status="failed", error=error[:500])
+    job["finished_at"] = time.time()
+    threading.Thread(target=notify, args=(dict(job),), daemon=True).start()
+
+
 def worker() -> None:
+    import queue as q
+
     while True:
-        job_id = QUEUE.get()
-        job = JOBS.get(job_id)
+        if not PENDING:
+            PENDING.append(QUEUE.get())
+            time.sleep(GATHER_SECONDS)  # let the rest of a render's scenes arrive
+        while True:
+            try:
+                PENDING.append(QUEUE.get_nowait())
+            except q.Empty:
+                break
+        job = JOBS.get(PENDING.popleft())
         if not job or job["status"] != "running":
             continue
+        batch = [job]
+        key = batch_key(job)
+        if key is not None and BATCH_MAX > 1:
+            for other_id in list(PENDING):
+                other = JOBS.get(other_id)
+                if len(batch) < BATCH_MAX and other and other["status"] == "running" and batch_key(other) == key:
+                    batch.append(other)
+                    PENDING.remove(other_id)
         started = time.time()
-        CURRENT.update(id=job_id, step=0, total=0, started=started)
+        CURRENT.update(id=job["id"], ids=[j["id"] for j in batch], step=0, total=0, started=started)
         try:
             with GPU_LOCK:
-                path = run_job(job)
-            job.update(status="done", path=f"/files/{path.name}")
-            log.info("job %s done in %.0fs", job_id, time.time() - started)
+                paths = render_wan_batch(batch) if len(batch) > 1 else [run_job(job)]
+            for j, path in zip(batch, paths):
+                finish(j, path)
+            log.info("%d job(s) done in %.0fs", len(batch), time.time() - started)
         except Exception as e:
             traceback.print_exc()
-            job.update(status="failed", error=f"{type(e).__name__}: {e}"[:500])
+            for j in batch:
+                finish(j, error=f"{type(e).__name__}: {e}")
             torch.cuda.empty_cache()
-        job["finished_at"] = time.time()
-        CURRENT.update(id=None, step=0, total=0)
+        CURRENT.update(id=None, ids=[], step=0, total=0)
         touch()
         save_jobs()
-        threading.Thread(target=notify, args=(dict(job),), daemon=True).start()
 
 
 def sweeper() -> None:
@@ -581,9 +661,10 @@ def submit_video(body: VideoIn) -> dict:
 def queue_state() -> dict:
     """What the GPU is doing and what waits behind it, in order: real progress for the app's board."""
     cur = CURRENT["id"]
-    waiting = sorted((j for j in JOBS.values() if j["status"] == "running" and j["id"] != cur), key=lambda j: j.get("created_at", 0))
+    ids = CURRENT.get("ids") or ([cur] if cur else [])
+    waiting = sorted((j for j in JOBS.values() if j["status"] == "running" and j["id"] not in ids), key=lambda j: j.get("created_at", 0))
     return {
-        "current": {"id": cur, "step": CURRENT["step"], "total": CURRENT["total"], "elapsed": int(time.time() - CURRENT["started"]) if cur else 0} if cur else None,
+        "current": {"id": cur, "ids": ids, "step": CURRENT["step"], "total": CURRENT["total"], "elapsed": int(time.time() - CURRENT["started"]) if cur else 0} if cur else None,
         "waiting": [j["id"] for j in waiting],
     }
 

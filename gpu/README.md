@@ -91,6 +91,11 @@ A stopped box keeps its disk, models and port address; only storage is billed.
 - The app sends every scene to Wan by default, so one model stays on the GPU
   instead of swapping between scenes.
 - HunyuanVideo 1.5 runs 30 steps (`GPU_HUNYUAN_STEPS`).
+- **All scenes at once:** a video's Wan text-to-video scenes of the same
+  shape are made in one pipeline call and finish together (`GPU_BATCH`,
+  default 10; `1` for one at a time). A batch too big for memory splits in
+  half until it fits. The app starts every scene at once; only a scene that
+  says it carries straight on waits for the one before.
 - `GET /v1/queue` says which job is on the GPU, at which step, and the order
   of the rest; the app's board shows it per scene. Reading it never counts as
   use, so an open board does not keep the box awake.

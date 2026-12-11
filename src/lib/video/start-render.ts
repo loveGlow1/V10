@@ -36,7 +36,7 @@ import { advance, startMusic } from "@/lib/video/production";
 import { fileUploads } from "@/lib/video/uploads-render";
 import { castPrompt, planReferences, sceneCast } from "@/lib/video/cast";
 import { castPictures } from "@/lib/video/characters";
-import { awaitProvider, continuityLinks } from "@/lib/video/continuity";
+import { awaitProvider, renderLinks } from "@/lib/video/continuity";
 import { LOOK_NOTE, lookFrames } from "@/lib/video/look";
 import { releaseWaiting } from "@/lib/video/continuity-release";
 import type { ProductionPlan } from "@/lib/video/plan";
@@ -243,7 +243,9 @@ export async function startRender(
   const sent: { job: RenderJob; ok: boolean; error?: string }[] = [];
   /* Scenes that carry on from the one before wait for its last frame
      (continuity.ts); every other scene is filmed at once. */
-  const links = continuityLinks(plan);
+  /* Every scene at once — only a scene that says it carries straight on
+     waits for the one before (continuity.ts renderLinks). */
+  const links = renderLinks(plan);
   const clipJobs = new Set(jobs.filter((job) => job.kind === "clip").map((job) => job.n));
   const releaseNow: number[] = [];
   const voices: Extract<RenderJob, { kind: "voice" }>[] = [];
