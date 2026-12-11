@@ -225,6 +225,9 @@ h1{margin:4px 0 10px;font-size:22px;line-height:1.25;overflow-wrap:anywhere;lett
 .tile.wait{opacity:.6}.tile.fail .mid{color:#fca5a5}
 .tile.done .mid,.tile.done .bar{display:none}.tile.done .line{display:none}
 /* Ready to generate */
+.gpu{display:inline-flex;align-items:center;gap:8px;height:30px;padding:0 6px 0 12px;border-radius:999px;background:var(--panel);border:1px solid var(--line);font-size:12.5px;color:#d4d4d8}.gpu[hidden]{display:none}
+.gpu .lamp{width:8px;height:8px;border-radius:9px;background:var(--mute)}.gpu.ready .lamp{background:#22c55e}.gpu.starting .lamp{background:var(--accent);animation:ping 1.6s infinite}
+.gpu button{height:22px;padding:0 10px;border:0;border-radius:999px;background:#f4f4f5;color:#111;font-size:12px;font-weight:600;cursor:pointer}.gpu button:disabled{opacity:.6;cursor:default}.gpu:not(.stopped){padding-right:12px}
 .ready{border:1px solid var(--line);background:linear-gradient(160deg,#141419,#0e0e11);border-radius:18px;padding:22px;text-align:center;margin:0 0 18px}
 .ready b{display:block;font-size:17px;margin:0 0 4px}.ready p{margin:0 0 16px;color:var(--mute);font-size:13.5px}
 .go{display:inline-flex;align-items:center;gap:8px;height:46px;padding:0 24px;border-radius:999px;border:0;background:var(--accent);color:#0b0b0d;font-weight:700;font-size:15px;cursor:pointer;box-shadow:0 8px 30px rgba(198,244,50,.25)}
@@ -244,7 +247,7 @@ h2{margin:6px 0 10px;font-size:13px;color:var(--mute);font-weight:600;letter-spa
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body><div class="wrap">
 <p class="eyebrow">Video</p><h1 id="title">${escape(input.title || "Your video")}</h1>${input.videoId ? `<p class="studio"><a href="${escape(`${input.origin}/dashboard/video/${input.videoId}/edit`)}" target="_blank" rel="noopener" onclick="if(window.parent!==window){window.parent.postMessage({source:'quickstark-preview',state:'open-editor',detail:{path:'/dashboard/video/${escape(input.videoId)}/edit'}},'*');return false;}">Open the editor — clips, timeline, music, voice →</a></p>` : ""}
-<div class="status"><span class="pill" id="pill"><span class="lamp"></span><span id="status">Loading…</span></span><span class="pct" id="pct" hidden></span><span class="clock" id="clock" hidden></span></div>
+<div class="status"><span class="pill" id="pill"><span class="lamp"></span><span id="status">Loading…</span></span><span class="pct" id="pct" hidden></span><span class="clock" id="clock" hidden></span><span class="gpu" id="gpu" hidden><span class="lamp"></span><span id="gputext"></span><button id="wake" hidden>Wake</button></span></div>
 <div class="meter" id="meter" hidden><i id="meteri"></i></div>
 <div class="steps" id="steps"></div>
 <p id="note" hidden></p>
@@ -283,12 +286,29 @@ h2{margin:6px 0 10px;font-size:13px;color:var(--mute);font-weight:600;letter-spa
     dl.setAttribute('data-label',label);dl.textContent='Preparing\\u2026';
     s.loading=fetch(src).then(function(r){if(!r.ok)throw new Error(r.status);return r.blob()}).then(function(b){s.file=new File([b],name,{type:b.type||'video/mp4'});dl.textContent='Save to Photos'}).catch(function(){s.loading=null;dl.textContent=label;window.open(dl.href,'_blank')});
   });
-  /* Generate: the workspace sends the fixed message "Generate it" to the chat. */
+  /* Generate: the workspace sends the fixed message "Generate it" to the chat.
+     With our own GPU asleep, it is woken first, and the board generates the
+     moment it answers — so the scenes go to it, not to a paid engine. */
+  var waking=0,pending=false;
+  function gpuUp(){return!state||!state.gpu||state.gpu.power==='ready'}
+  function wake(){if(waking&&Date.now()-waking<60000)return;waking=Date.now();try{parent.postMessage({source:'quickstark-preview',state:'ask',detail:{wake:true}},'*')}catch(x){}setTimeout(load,3000)}
+  function generate(){asking=Date.now();$('go').disabled=true;$('go').textContent='Starting\\u2026';try{parent.postMessage({source:'quickstark-preview',state:'ask',detail:{generate:true}},'*')}catch(x){}setTimeout(load,2500)}
   $('go').addEventListener('click',function(){
-    if(asking&&Date.now()-asking<120000)return;asking=Date.now();$('go').disabled=true;$('go').textContent='Starting\\u2026';
-    try{parent.postMessage({source:'quickstark-preview',state:'ask',detail:{generate:true}},'*')}catch(x){}
-    setTimeout(load,2500);
+    if(asking&&Date.now()-asking<120000)return;
+    if(!gpuUp()&&state.gpu.wakeable){pending=true;wake();$('go').disabled=true;$('go').textContent='Waking the GPU\\u2026';return}
+    generate();
   });
+  $('wake').addEventListener('click',function(){$('wake').disabled=true;$('wake').textContent='Waking\\u2026';wake()});
+  function paintGpu(){
+    var g=state&&state.gpu;$('gpu').hidden=!g;if(!g)return;
+    var p=g.power==='ready'?'ready':g.power==='stopped'&&!waking?'stopped':'starting';
+    $('gpu').className='gpu '+p;
+    $('gputext').textContent=p==='ready'?'GPU ready':p==='stopped'?'GPU asleep':'GPU waking up \\u2014 about 5\\u201310 min';
+    $('wake').hidden=!(p==='stopped'&&g.wakeable);if(p!=='stopped'){$('wake').disabled=false;$('wake').textContent='Wake'}
+    if(p==='ready')waking=0;
+    if(pending&&p==='ready'){pending=false;generate()}
+    if(pending){$('go').disabled=true;$('go').textContent='Waking the GPU \\u2014 filming starts by itself';$('readyline').textContent='Keep this page open: as soon as the GPU is up (about 5\\u201310 minutes), your scenes start filming on it.'}
+  }
   var asked=null,askedAt=0;
   document.querySelectorAll('#sound button').forEach(function(b){b.addEventListener('click',function(){
     var s=b.getAttribute('data-s');if(!state||!state.latest||b.classList.contains('on')||asked)return;
@@ -395,7 +415,8 @@ h2{margin:6px 0 10px;font-size:13px;color:var(--mute);font-weight:600;letter-spa
     $('steps').innerHTML=started||state.final?steps():'';
     /* A script nobody has sent to generate yet: one button, not a dead card. */
     $('ready').hidden=started||Boolean(state.final);
-    if(!$('ready').hidden){$('readyline').textContent=n+' scene'+(n===1?'':'s')+' \\u00b7 about '+total()+' seconds \\u00b7 '+(plan.aspect||'9:16');if(!asking||Date.now()-asking>120000){$('go').disabled=false;$('go').innerHTML='&#9889; Generate video'}}
+    paintGpu();
+    if(!$('ready').hidden&&!pending){$('readyline').textContent=n+' scene'+(n===1?'':'s')+' \\u00b7 about '+total()+' seconds \\u00b7 '+(plan.aspect||'9:16');if(!asking||Date.now()-asking>120000){$('go').disabled=false;$('go').innerHTML='&#9889; Generate video'}}
     var ratio=RATIO[plan.aspect]||'9 / 16',p=ratio.split(' / ');
     document.documentElement.style.setProperty('--tile',p[0]/p[1]>1.2?'260px':'170px');
     if(state.final){$('final').hidden=false;$('player').hidden=true;if($('finalv').getAttribute('src')!==state.final){$('finalv').src=state.final;$('finaldl').href=FILE?FILE+'?v='+latest.version+'&download=1':state.final}
@@ -413,7 +434,7 @@ h2{margin:6px 0 10px;font-size:13px;color:var(--mute);font-weight:600;letter-spa
   function load(){
     if(!FEED){$('status').textContent='';$('empty').hidden=false;return}
     fetch(FEED,{cache:'no-store'}).then(function(r){return r.json()}).then(function(s){if(!s||!s.video)throw 0;state=s;render();
-      var busy=s.video.status==='rendering'||s.video.status==='planning'||(s.renders||[]).some(function(r){return r.status==='running'||r.status==='queued'})||(asking&&Date.now()-asking<120000);
+      var busy=s.video.status==='rendering'||s.video.status==='planning'||(s.renders||[]).some(function(r){return r.status==='running'||r.status==='queued'})||(asking&&Date.now()-asking<120000)||pending||Boolean(waking)||(s.gpu&&s.gpu.power==='starting');
       setTimeout(load,busy?5000:30000)}).catch(function(){$('status').textContent='Could not load the video just now \\u2014 retrying\\u2026';setTimeout(load,10000)});
   }
   load();
