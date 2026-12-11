@@ -114,9 +114,10 @@ const branded = L.qaAndRepair(L.normalizePlan({ cta: "Try QuickStark", scenes: [
 has(branded.plan.scenes[0].voiceover === "Then I found QuickStark.Ai." && branded.plan.scenes[0].onScreenText === "QuickStark.Ai did this", "the name is said and shown as QuickStark.Ai", JSON.stringify(branded.plan.scenes[0]));
 has(branded.plan.cta === "Try QuickStark.Ai" && branded.plan.scenes[1].voiceover === "Go to quickstark.tech", "the CTA too — a web address is left alone");
 const boardSrc = readFileSync(join(process.cwd(), "src/lib/video/workspace.ts"), "utf8");
-const boardShow = boardSrc.slice(boardSrc.indexOf("function show(k)"), boardSrc.indexOf("function startedAt"));
-has(!/s\.visual/.test(boardShow) && /Filming scene/.test(boardShow), "a scene still filming shows which scene and its line — never the engine prompt");
-has(/We couldn\\u2019t film this video just now/.test(boardSrc) && /You haven\\u2019t been charged for the scenes/.test(boardSrc), "a video that could not be made says so plainly, once, and that nothing was charged for it");
+const boardShow = boardSrc.slice(boardSrc.indexOf("function show(k)"), boardSrc.indexOf("function tick"));
+const boardTile = boardSrc.slice(boardSrc.indexOf("function tileHtml(s)"), boardSrc.indexOf("function paintTiles"));
+has(!/s\.visual/.test(boardShow + boardTile) && /Scene '\+s\.n/.test(boardTile) && /s\.voiceover\|\|s\.onScreenText/.test(boardTile), "a scene still filming shows which scene and its line — never the engine prompt");
+has(/This video couldn\\\\u2019t be generated just now/.test(boardSrc) && /You haven\\\\u2019t been charged for the scenes/.test(boardSrc), "a video that could not be made says so plainly, once, and that nothing was charged for it");
 has(!/could not be made/.test(boardSrc) && /\$\('cap'\)\.hidden=!\(clip&&s\.voiceover\)/.test(boardSrc), "no red per-scene alarms, and no caption laid over the waiting card");
 const studioSrc = readFileSync(join(process.cwd(), "src/app/dashboard/video/[id]/page.tsx"), "utf8");
 has(/failureSummary\(failed\)/.test(studioSrc) && !/title=\{failure\}/.test(studioSrc) && !/\{r\.error\}|\$\{r\.error\}/.test(studioSrc), "the studio never shows an engine's own error (keys, providers) to the person");
@@ -373,10 +374,10 @@ has(vplan.indexOf("unfilledPlaceholders(brief)") > 0 && vplan.indexOf("unfilledP
 has(/FILLED\}\\n\$\{fill\}/.test(vplan) && /first && prompt\.trim\(\) && prompt\.trim\(\) !== \(video\.brief/.test(vws), "a reply before the first plan fills the blanks, and is kept with the brief");
 has(/owner\?\.intent === VIDEO_INTENT/.test(vpreview) && /videoBoardHtml\(/.test(vpreview), "the preview iframe shows the video board");
 has(/verifyBoardToken\(id/.test(vboard) && /Access-Control-Allow-Origin/.test(vboard) && /\{ video: video \? \{ id: video\.id, status: video\.status, title: video\.title \} : null, latest, renders, final \}/.test(vboard), "the board reads its video's state with a token for that video only");
-has(/setTimeout\(load,busy\?6000:30000\)/.test(vws), "the board updates itself as clips land");
+has(/setTimeout\(load,busy\?5000:30000\)/.test(vws), "the board updates itself as clips land");
 has(/rendered\.status === 402[\s\S]{0,300}you have \$\{await balanceOf/.test(vws) && /say "generate it"/.test(vws), "short of credits, the chat says how many it needs and how many you have");
 has(/const renderOnly = !first && RENDER_ONLY\.test/.test(vws), "\"render it\" renders the current plan without planning it again");
-has(/grid-template-columns:minmax\(0,1fr\)/.test(vws) && /overflow-x:hidden/.test(vws), "the video board fits a phone: nothing wider than the screen");
+has(/grid-template-columns:repeat\(auto-fill,minmax\(var\(--tile,180px\),1fr\)\)/.test(vws) && /overflow-x:hidden/.test(vws), "the video board fits a phone: nothing wider than the screen");
 /* n8n's queue: five at a time, the rest wait — not failures. */
 const renderLib = readFileSync(join(root, "src/lib/video/render.ts"), "utf8");
 const cb = readFileSync(join(root, "src/app/api/video/[id]/render/callback/route.ts"), "utf8");
