@@ -187,7 +187,10 @@ export function ranking(pipeline: PipelineId, tier: Tier, fromFrame: boolean): C
   /* Credit: prepaid credit before anything paid per use — the Runware
      start-up credit, then the MiniMax usage credit on n8n, then MiniMax's own
      API on its key. */
-  const prepaid: ClipEngine[] = ["wan", "hunyuan", "ltx", "runware", "n8n", "minimax"];
+  /* HunyuanVideo is left out here: one model staying on the GPU is far
+     faster than swapping two between scenes. It is still reached further
+     down the chain, and when a scene asks for it. */
+  const prepaid: ClipEngine[] = ["wan", "ltx", "runware", "n8n", "minimax"];
   if (tier === "credit") order = [...prepaid, ...order.filter((engine) => !prepaid.includes(engine))];
   /* Economy: the GPU box's fast model, Runware's credit and direct MiniMax first, wherever they can make the scene. */
   if (tier === "economy") {

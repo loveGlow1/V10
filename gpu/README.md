@@ -87,6 +87,9 @@ A stopped box keeps its disk, models and port address; only storage is billed.
   clip takes 4 steps without CFG instead of 40 with it, about a tenth of the
   time. `GPU_WAN_FAST=0` in `qs-gpu.env` keeps the full 40-step render. If the
   LoRA cannot load, Wan renders at 40 steps by itself.
+- Wan renders at 480p (`GPU_WAN_RES=720` for 720p); the app's cut scales it up.
+- The app sends every scene to Wan by default, so one model stays on the GPU
+  instead of swapping between scenes.
 - HunyuanVideo 1.5 runs 30 steps (`GPU_HUNYUAN_STEPS`).
 - `GET /v1/queue` says which job is on the GPU, at which step, and the order
   of the rest; the app's board shows it per scene. Reading it never counts as
