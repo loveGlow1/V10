@@ -329,7 +329,7 @@ export async function wakeGpu(): Promise<{ ok: true; power: GpuPower } | { ok: f
 
 /* ── Live progress ──────────────────────────────────────────────────────── */
 
-export type GpuQueue = { current: { id: string; step: number; total: number; elapsed: number } | null; waiting: string[] };
+export type GpuQueue = { current: { id: string; ids?: string[]; step: number; total: number; elapsed: number } | null; waiting: string[] };
 let queueCache: { at: number; value: GpuQueue | null } | null = null;
 
 /** What the box is doing now and what waits behind it (GET /v1/queue). Null when it cannot be asked. */
@@ -349,7 +349,8 @@ export async function gpuQueue(): Promise<GpuQueue | null> {
 /** One job's place: its real progress on the GPU, or its place in line (1 = next). Pure. */
 export function jobProgress(queue: GpuQueue | null, id: string): { pct: number; step: number; total: number; elapsed: number } | { position: number } | null {
   if (!queue) return null;
-  if (queue.current?.id === id) {
+  /* A batch: every scene in it is on the GPU, at the same step. */
+  if (queue.current && (queue.current.id === id || queue.current.ids?.includes(id))) {
     const { step, total, elapsed } = queue.current;
     return { pct: total > 0 ? Math.min(99, Math.round((step / total) * 100)) : 0, step, total, elapsed };
   }

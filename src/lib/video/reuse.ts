@@ -13,7 +13,7 @@
  *
  * Pure. */
 
-import { continuityLinks } from "./continuity";
+import { renderLinks } from "./continuity";
 import { pictureKey, voiceKey } from "./editor-timeline";
 import type { ProductionPlan, Scene } from "./plan";
 
@@ -93,7 +93,7 @@ export function reuseMade<J extends { kind: "clip" | "voice"; n: number }>(
   jobs: J[],
   library: Library,
 ): { reused: { scene: number; engine: string; provider: string | null; output_path: string }[]; remaining: J[] } {
-  const links = continuityLinks(plan);
+  const links = renderLinks(plan);
   const reusedClip = new Set<number>();
   const reused: { scene: number; engine: string; provider: string | null; output_path: string }[] = [];
   const remaining: J[] = [];
