@@ -226,8 +226,13 @@ h1{margin:4px 0 10px;font-size:22px;line-height:1.25;overflow-wrap:anywhere;lett
 .tile.done .mid,.tile.done .bar{display:none}.tile.done .line{display:none}
 /* Ready to generate */
 .gpu{display:inline-flex;align-items:center;gap:8px;height:30px;padding:0 6px 0 12px;border-radius:999px;background:var(--panel);border:1px solid var(--line);font-size:12.5px;color:#d4d4d8}.gpu[hidden]{display:none}
-.gpu .lamp{width:8px;height:8px;border-radius:9px;background:var(--mute)}.gpu.ready .lamp{background:#22c55e}.gpu.starting .lamp{background:var(--accent);animation:ping 1.6s infinite}
-.gpu button{height:22px;padding:0 10px;border:0;border-radius:999px;background:#f4f4f5;color:#111;font-size:12px;font-weight:600;cursor:pointer}.gpu button:disabled{opacity:.6;cursor:default}.gpu:not(.stopped){padding-right:12px}
+.gpu .lamp{width:8px;height:8px;border-radius:9px;background:var(--mute)}.gpu.g-ready .lamp{background:#22c55e}.gpu.g-starting .lamp{background:var(--accent);animation:ping 1.6s infinite}
+.gpu button{height:22px;padding:0 10px;border:0;border-radius:999px;background:#f4f4f5;color:#111;font-size:12px;font-weight:600;cursor:pointer}.gpu button:disabled{opacity:.6;cursor:default}.gpu:not(.g-stopped){padding-right:12px}
+.why{border:1px solid #4c1d1d;background:linear-gradient(160deg,#1a1012,#110c0d);border-radius:16px;padding:16px 18px;margin:0 0 18px}.why[hidden]{display:none}
+.why b{display:block;font-size:15px;margin:0 0 8px}.why ul{margin:0 0 14px;padding:0;list-style:none;display:grid;gap:6px}
+.why li{display:flex;gap:10px;font-size:13px;color:#e4e4e7;line-height:1.45}.why li span{flex:none;min-width:74px;color:#fca5a5;font-weight:600}
+.why .go{height:40px;font-size:14px}
+.tile .err{font-size:11.5px;color:#fecaca;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;margin-top:6px;padding:0 4px}
 .ready{border:1px solid var(--line);background:linear-gradient(160deg,#141419,#0e0e11);border-radius:18px;padding:22px;text-align:center;margin:0 0 18px}
 .ready b{display:block;font-size:17px;margin:0 0 4px}.ready p{margin:0 0 16px;color:var(--mute);font-size:13.5px}
 .go{display:inline-flex;align-items:center;gap:8px;height:46px;padding:0 24px;border-radius:999px;border:0;background:var(--accent);color:#0b0b0d;font-weight:700;font-size:15px;cursor:pointer;box-shadow:0 8px 30px rgba(198,244,50,.25)}
@@ -251,6 +256,7 @@ h2{margin:6px 0 10px;font-size:13px;color:var(--mute);font-weight:600;letter-spa
 <div class="meter" id="meter" hidden><i id="meteri"></i></div>
 <div class="steps" id="steps"></div>
 <p id="note" hidden></p>
+<div class="why" id="why" hidden><b id="whytitle">What happened</b><ul id="whylist"></ul><button class="go" id="retry">&#8635; Try again</button></div>
 <div class="ready" id="ready" hidden><b>Your script is ready to film</b><p id="readyline"></p><button class="go" id="go">&#9889; Generate video</button></div>
 <div id="player" hidden><div class="stage" id="stage"><video id="clip" playsinline muted></video><div class="ost" id="ost"></div><div class="cap" id="cap" hidden></div></div>
 <div class="pbar" id="pbar"><button class="play" id="play" aria-label="Play">▶</button><div class="track"><i id="prog"></i></div><span class="time" id="time">0s</span></div>
@@ -298,11 +304,16 @@ h2{margin:6px 0 10px;font-size:13px;color:var(--mute);font-weight:600;letter-spa
     if(!gpuUp()&&state.gpu.wakeable){pending=true;wake();$('go').disabled=true;$('go').textContent='Waking the GPU\\u2026';return}
     generate();
   });
+  $('retry').addEventListener('click',function(){
+    if(asking&&Date.now()-asking<120000)return;
+    if(!gpuUp()&&state.gpu.wakeable){pending=true;wake();$('retry').disabled=true;$('retry').textContent='Waking the GPU \\u2014 it retries by itself';return}
+    $('retry').disabled=true;$('retry').textContent='Starting\\u2026';generate();
+  });
   $('wake').addEventListener('click',function(){$('wake').disabled=true;$('wake').textContent='Waking\\u2026';wake()});
   function paintGpu(){
     var g=state&&state.gpu;$('gpu').hidden=!g;if(!g)return;
     var p=g.power==='ready'?'ready':g.power==='stopped'&&!waking?'stopped':'starting';
-    $('gpu').className='gpu '+p;
+    $('gpu').className='gpu g-'+p;
     $('gputext').textContent=p==='ready'?'GPU ready':p==='stopped'?'GPU asleep':'GPU waking up \\u2014 about 5\\u201310 min';
     $('wake').hidden=!(p==='stopped'&&g.wakeable);if(p!=='stopped'){$('wake').disabled=false;$('wake').textContent='Wake'}
     if(p==='ready')waking=0;
@@ -358,15 +369,24 @@ h2{margin:6px 0 10px;font-size:13px;color:var(--mute);font-weight:600;letter-spa
     function st(engine){var rs=R.filter(function(r){return r.engine===engine});if(!rs.length)return null;if(rs.some(function(r){return r.status==='running'||r.status==='queued'}))return'run';if(rs.every(function(r){return r.status==='failed'}))return'fail';return'done'}
     var clipsDone=scenes.filter(function(s){return job(s.n)==='done'}).length;
     var out=[['Script','done']];
-    out.push(['Scenes '+clipsDone+'/'+n,clipsDone===n&&n?'done':R.some(function(r){return r.engine==='video'})?'run':'']);
+    var sc=st('video');out.push(['Scenes '+clipsDone+'/'+n,clipsDone===n&&n?'done':sc==='run'?'run':sc==='fail'||sc==='done'&&clipsDone<n?'fail':'']);
     var v=st('voice');if(v)out.push(['Voice',v]);
     var a=st('avatar');if(a)out.push(['Lip sync',a]);
     var m=st('music');if(m)out.push(['Music',m]);
     var c=st('compose');out.push(['Final cut',state.final?'done':c||'']);
     return out.map(function(x){return'<span class="step '+x[1]+'"><b>'+esc(x[0])+'</b></span>'}).join('');
   }
+  /* What went wrong, by stage, in the words the engines' answers were recorded in. */
+  var STAGE={video:'Scenes',avatar:'Lip sync',voice:'Voice',music:'Music',compose:'Final cut'};
+  function reasons(){
+    var seen={},out=[];
+    (state.renders||[]).forEach(function(r){if(r.status!=='failed'||!r.error)return;var k=r.engine+'|'+r.error;if(seen[k])return;seen[k]=1;
+      var n=(state.renders||[]).filter(function(x){return x.engine===r.engine&&x.status==='failed'&&x.error===r.error}).length;
+      out.push('<li><span>'+esc(STAGE[r.engine]||r.engine)+(n>1?' \\u00d7'+n:'')+'</span>'+esc(String(r.error).slice(0,300))+'</li>')});
+    return out;
+  }
   function since(){var t=(state.renders||[]).map(function(r){return Date.parse(r.created_at)}).filter(function(x){return x>0});return t.length?Math.min.apply(null,t):0}
-  function clock(){if(!state)return;var from=since();if(!from||state.final){$('clock').hidden=true;return}var s=Math.max(0,Math.floor((Date.now()-from)/1000));$('clock').hidden=false;$('clock').textContent=(s>=3600?Math.floor(s/3600)+':':'')+String(Math.floor(s/60)%60).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}
+  function clock(){if(!state)return;var from=since();var live=state.video.status==='rendering'||(state.renders||[]).some(function(r){return r.status==='running'||r.status==='queued'});if(!from||state.final||!live){$('clock').hidden=true;return}var s=Math.max(0,Math.floor((Date.now()-from)/1000));$('clock').hidden=false;$('clock').textContent=(s>=3600?Math.floor(s/3600)+':':'')+String(Math.floor(s/60)%60).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}
   setInterval(function(){clock();paintTiles(false)},1000);
   function tileHtml(s){
     var j=job(s.n),r=running(s.n),clip=media(s.n,'avatar')||media(s.n,'video'),pct=estimate(r);
@@ -374,7 +394,8 @@ h2{margin:6px 0 10px;font-size:13px;color:var(--mute);font-weight:600;letter-spa
     var line=s.voiceover||s.onScreenText||'';
     var cls=j==='done'?'done':j==='run'?'run':j==='fail'?'fail':'wait';
     var badge=j==='done'?'<span class="chip ok">\\u2713 Scene '+s.n+'</span>':'<span class="chip">Scene '+s.n+'</span>';
-    var mid=j==='run'?'<div class="big" data-pct>'+pct+'%</div><div class="sub">Generating\\u2026</div>':j==='fail'?'<div class="sub">Couldn\\u2019t make this scene</div>':j===''&&state.video.status==='rendering'?'<div class="sub">In line</div>':'<div class="sub">Waiting</div>';
+    var err=j==='fail'?((rows(s.n).filter(function(x){return x.status==='failed'&&x.error}).pop()||{}).error||''):'';
+    var mid=j==='run'?'<div class="big" data-pct>'+pct+'%</div><div class="sub" data-el="'+esc(r&&r.created_at||'')+'">Generating\\u2026</div>':j==='fail'?'<div class="sub">Couldn\\u2019t make this scene</div>'+(err?'<div class="err">'+esc(String(err).slice(0,220))+'</div>':''):j===''&&state.video.status==='rendering'?'<div class="sub">In line</div>':'<div class="sub">Waiting</div>';
     return'<div class="tile '+cls+'" data-n="'+s.n+'" style="aspect-ratio:'+(RATIO[(state.latest.plan||{}).aspect]||'9 / 16')+'">'
       +(clip?'<video muted loop playsinline autoplay preload="metadata" src="'+esc(clip)+'"></video>':'')
       +'<div class="fx"></div><div class="hud"><div class="top">'+badge+(model?'<span class="chip model">'+esc(model)+'</span>':'')+'</div>'
@@ -390,7 +411,8 @@ h2{margin:6px 0 10px;font-size:13px;color:var(--mute);font-weight:600;letter-spa
     }
     var sum=0;
     scenes.forEach(function(s){var j=job(s.n),p=j==='done'?100:j==='run'?estimate(running(s.n)):0;sum+=p;
-      var el=document.querySelector('.tile[data-n="'+s.n+'"]');if(!el||j!=='run')return;var b=el.querySelector('[data-pct]'),bar=el.querySelector('[data-bar]');if(b)b.textContent=p+'%';if(bar)bar.style.width=p+'%'});
+      var el=document.querySelector('.tile[data-n="'+s.n+'"]');if(!el||j!=='run')return;var b=el.querySelector('[data-pct]'),bar=el.querySelector('[data-bar]'),sub=el.querySelector('[data-el]');if(b)b.textContent=p+'%';if(bar)bar.style.width=p+'%';
+      if(sub){var at=Date.parse(sub.getAttribute('data-el'));if(at>0){var e=Math.max(0,Math.floor((Date.now()-at)/1000));sub.textContent='Generating \\u00b7 '+Math.floor(e/60)+':'+String(e%60).padStart(2,'0')}}});
     var filming=!state.final&&(state.video.status==='rendering'||scenes.some(function(s){return job(s.n)==='run'}));
     var overall=scenes.length?Math.round(sum/scenes.length*(state.final?1:.92)):0;
     $('pct').hidden=!filming;$('pct').textContent=overall+'%';$('meter').hidden=!filming;$('meteri').style.width=Math.max(3,overall)+'%';
@@ -411,6 +433,11 @@ h2{margin:6px 0 10px;font-size:13px;color:var(--mute);font-weight:600;letter-spa
     var note=filming?'Each scene appears here the moment it\\u2019s made. You can leave this page \\u2014 the finished video will be in the chat.'
       :failed&&!done?'You haven\\u2019t been charged for the scenes. Ask in the chat to try again in a little while.'
       :failed?(failed===1?'One scene':failed+' scenes')+' couldn\\u2019t be made \\u2014 ask in the chat to try '+(failed===1?'it':'them')+' again.':'';
+    var why=!filming&&!state.final&&failed?reasons():[];
+    $('why').hidden=!why.length;
+    if(why.length){$('whytitle').textContent=done?'Some scenes couldn\\u2019t be made':'Why this video couldn\\u2019t be generated';var wl=why.join('');if($('whylist').getAttribute('data-k')!==wl){$('whylist').innerHTML=wl;$('whylist').setAttribute('data-k',wl)}
+      if(!pending&&(!asking||Date.now()-asking>120000)){$('retry').disabled=false;$('retry').innerHTML='&#8635; Try again'}
+      note=failed&&!done?'Nothing was charged for the scenes that failed.':note}
     $('note').textContent=note;$('note').hidden=!note;
     $('steps').innerHTML=started||state.final?steps():'';
     /* A script nobody has sent to generate yet: one button, not a dead card. */

@@ -31,6 +31,23 @@ export function gpuBase(env: Env = process.env): string | null {
 
 const auth = () => ({ Authorization: `Bearer ${process.env.GPU_ENGINE_TOKEN}` });
 
+/**
+ * Why the box did not take a request, in words a person can act on: the GPU
+ * server's own refusal (it answers JSON with a `detail`), or the gateway in
+ * front of it (Brev's, behind Cloudflare) blocking it before it ever arrived —
+ * named with the request's Cloudflare ray, so the block can be looked up.
+ */
+function refusal(what: string, response: Response, json: { detail?: unknown } | null): string {
+  if (json && json.detail !== undefined) return `The GPU engine refused the ${what} (${response.status}): ${String(json.detail).slice(0, 200)}.`;
+  const ray = response.headers.get("cf-ray");
+  const server = (response.headers.get("server") ?? "").slice(0, 40);
+  const html = (response.headers.get("content-type") ?? "").includes("html");
+  if (ray || html || /cloudflare|pomerium|envoy/i.test(server)) {
+    return `Brev's gateway blocked the ${what} before it reached the GPU server (${response.status}${server ? `, ${server}` : ""}${ray ? `, ray ${ray}` : ""}).`;
+  }
+  return `The GPU engine refused the ${what} (${response.status}).`;
+}
+
 /** Queues one clip on the box. */
 export async function submitGpuVideo(input: {
   model: GpuVideoModel;
@@ -61,7 +78,7 @@ export async function submitGpuVideo(input: {
     });
     const json = (await response.json().catch(() => null)) as { id?: unknown; detail?: unknown } | null;
     if (response.ok && typeof json?.id === "string") return { ok: true, id: json.id };
-    return { ok: false, error: `The GPU engine refused the clip (${response.status})${json?.detail ? `: ${String(json.detail).slice(0, 200)}` : ""}.` };
+    return { ok: false, error: refusal("clip", response, json) };
   } catch {
     return { ok: false, error: "Could not reach the GPU engine — is the GPU box running?" };
   }
@@ -106,7 +123,7 @@ export async function submitGpuLine(
     });
     const json = (await response.json().catch(() => null)) as { id?: unknown; detail?: unknown } | null;
     if (response.ok && typeof json?.id === "string") return { ok: true, id: json.id };
-    return { ok: false, error: `The GPU engine refused the ${input.kind === "music" ? "music" : "lip sync"} (${response.status})${json?.detail ? `: ${String(json.detail).slice(0, 200)}` : ""}.` };
+    return { ok: false, error: refusal(input.kind === "music" ? "music" : "lip sync", response, json) };
   } catch {
     return { ok: false, error: "Could not reach the GPU engine — is the GPU box running?" };
   }
@@ -135,7 +152,7 @@ export async function gpuImages(input: { model: GpuImageModel; prompt: string; s
     signal: AbortSignal.timeout(170000),
     cache: "no-store",
   });
-  if (!response.ok) throw new Error(`GPU engine ${response.status}: ${(await response.text().catch(() => "")).slice(0, 200)}`);
+  if (!response.ok) throw new Error(refusal("picture", response, (await response.json().catch(() => null)) as { detail?: unknown } | null));
   const json = (await response.json()) as { images?: unknown };
   return (Array.isArray(json.images) ? json.images : []).filter((b): b is string => typeof b === "string").map((b) => Buffer.from(b, "base64"));
 }
@@ -190,9 +207,10 @@ export async function gpuSpeak(input: { text: string; voiceId: string }): Promis
       signal: AbortSignal.timeout(45000),
       cache: "no-store",
     });
+    if (!response.ok) return { ok: false, error: refusal("voice line", response, (await response.json().catch(() => null)) as { detail?: unknown } | null) };
     const audio = Buffer.from(await response.arrayBuffer());
-    if (response.ok && audio.length > 0 && (response.headers.get("content-type") ?? "").includes("audio")) return { ok: true, audio };
-    return { ok: false, error: `The GPU engine could not voice this line (${response.status}).` };
+    if (audio.length > 0 && (response.headers.get("content-type") ?? "").includes("audio")) return { ok: true, audio };
+    return { ok: false, error: "The GPU engine answered the voice line without audio." };
   } catch {
     return { ok: false, error: "Could not reach the GPU engine for the voice." };
   }
