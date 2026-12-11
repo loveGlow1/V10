@@ -81,6 +81,17 @@ it off). The video board shows whether the GPU is awake; when it is asleep,
 
 A stopped box keeps its disk, models and port address; only storage is billed.
 
+## Speed and progress
+
+- **Wan 2.2 Lightning** (lightx2v, Apache-2.0) is loaded on top of Wan 2.2: a
+  clip takes 4 steps without CFG instead of 40 with it, about a tenth of the
+  time. `GPU_WAN_FAST=0` in `qs-gpu.env` keeps the full 40-step render. If the
+  LoRA cannot load, Wan renders at 40 steps by itself.
+- HunyuanVideo 1.5 runs 30 steps (`GPU_HUNYUAN_STEPS`).
+- `GET /v1/queue` says which job is on the GPU, at which step, and the order
+  of the rest; the app's board shows it per scene. Reading it never counts as
+  use, so an open board does not keep the box awake.
+
 ## Notes
 
 - One job at a time. A picture waits behind a clip that is rendering, and a

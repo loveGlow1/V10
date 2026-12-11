@@ -106,6 +106,51 @@ def frames_for(model: str, seconds: float) -> int:
 HUNYUAN_REPO = "hunyuanvideo-community/HunyuanVideo-1.5-Diffusers-720p_t2v"
 
 
+# Wan 2.2 Lightning (lightx2v, Apache-2.0): a step-distilled LoRA for each
+# expert, so a clip takes 4 steps without CFG instead of 40 with it — minutes
+# become about a tenth. GPU_WAN_FAST=0 keeps the full 40-step render.
+LIGHTNING = {
+    "wan": "Wan2.2-T2V-A14B-4steps-lora-250928",
+    "wan-i2v": "Wan2.2-I2V-A14B-4steps-lora-rank64-Seko-V1",
+}
+
+
+def _lightning(pipe, name: str) -> bool:
+    if os.environ.get("GPU_WAN_FAST", "1") == "0":
+        return False
+    folder = LIGHTNING[name]
+    try:
+        pipe.load_lora_weights("lightx2v/Wan2.2-Lightning", weight_name=f"{folder}/high_noise_model.safetensors", adapter_name="fast_high")
+        pipe.load_lora_weights("lightx2v/Wan2.2-Lightning", weight_name=f"{folder}/low_noise_model.safetensors", adapter_name="fast_low", load_into_transformer_2=True)
+        log.info("%s: Lightning 4-step LoRA loaded", name)
+        return True
+    except Exception as e:  # the full render still works without it
+        log.warning("%s: Lightning LoRA not loaded (%s); using 40 steps", name, e)
+        try:
+            pipe.unload_lora_weights()
+        except Exception:
+            pass
+        return False
+
+
+# What the GPU is doing now, for /v1/queue: the job, and its denoising step.
+CURRENT: dict = {"id": None, "step": 0, "total": 0, "started": 0.0}
+
+
+def run_pipe(pipe, total: int, **kw):
+    """Calls a pipeline with a step callback that reports progress; without it where a pipeline has none."""
+    CURRENT.update(step=0, total=total)
+
+    def on_step(_pipe, i, _t, kwargs):
+        CURRENT["step"] = i + 1
+        return kwargs
+
+    try:
+        return pipe(callback_on_step_end=on_step, **kw)
+    except TypeError:
+        return pipe(**kw)
+
+
 def _load(name: str):
     import diffusers as D
 
@@ -114,7 +159,9 @@ def _load(name: str):
         repo = "Wan-AI/Wan2.2-T2V-A14B-Diffusers" if name == "wan" else "Wan-AI/Wan2.2-I2V-A14B-Diffusers"
         vae = D.AutoencoderKLWan.from_pretrained(repo, subfolder="vae", torch_dtype=torch.float32)
         cls = D.WanPipeline if name == "wan" else D.WanImageToVideoPipeline
-        return cls.from_pretrained(repo, vae=vae, torch_dtype=bf16)
+        pipe = cls.from_pretrained(repo, vae=vae, torch_dtype=bf16)
+        pipe._qs_fast = _lightning(pipe, name)
+        return pipe
     if name == "hunyuan":
         pipe = D.HunyuanVideo15Pipeline.from_pretrained(HUNYUAN_REPO, torch_dtype=bf16)
         try:
@@ -204,18 +251,21 @@ def render_video(job: dict) -> Path:
 
     if model == "wan":
         pipe = PIPES.get("wan-i2v" if image is not None else "wan")
-        kw = dict(prompt=prompt, negative_prompt=NEGATIVE, height=height, width=width, num_frames=frames, num_inference_steps=40, generator=g)
+        fast = getattr(pipe, "_qs_fast", False)
+        steps = 4 if fast else 40
+        kw = dict(prompt=prompt, negative_prompt=NEGATIVE, height=height, width=width, num_frames=frames, num_inference_steps=steps, generator=g)
         if image is not None:
-            out = pipe(image=image, guidance_scale=3.5, **kw)
+            out = run_pipe(pipe, steps, image=image, guidance_scale=1.0 if fast else 3.5, **kw)
         else:
-            out = pipe(guidance_scale=4.0, guidance_scale_2=3.0, **kw)
+            out = run_pipe(pipe, steps, guidance_scale=1.0 if fast else 4.0, guidance_scale_2=1.0 if fast else 3.0, **kw)
     elif model == "hunyuan":
         pipe = PIPES.get("hunyuan")
-        out = pipe(prompt=prompt, height=height, width=width, num_frames=frames, num_inference_steps=50, generator=g)
+        steps = int(os.environ.get("GPU_HUNYUAN_STEPS", "30"))
+        out = run_pipe(pipe, steps, prompt=prompt, height=height, width=width, num_frames=frames, num_inference_steps=steps, generator=g)
     else:
         pipe = PIPES.get("ltx-i2v" if image is not None else "ltx")
-        kw = dict(prompt=prompt, negative_prompt=NEGATIVE, height=height, width=width, num_frames=frames, num_inference_steps=50, generator=g)
-        out = pipe(image=image, **kw) if image is not None else pipe(**kw)
+        kw = dict(prompt=prompt, negative_prompt=NEGATIVE, height=height, width=width, num_frames=frames, num_inference_steps=40, generator=g)
+        out = run_pipe(pipe, 40, image=image, **kw) if image is not None else run_pipe(pipe, 40, **kw)
 
     path = OUT / f"{job['id']}.mp4"
     export_to_video(out.frames[0], str(path), fps=FPS[model])
@@ -263,8 +313,15 @@ def speak(text: str, voice: str, speed: float) -> bytes:
     import numpy as np
 
     with _SPEECH_LOCK:
-        pipe = speech_pipeline(voice[0])
-        chunks = [np.asarray(audio, dtype=np.float32) for _, _, audio in pipe(text, voice=voice, speed=speed) if audio is not None]
+        try:
+            pipe = speech_pipeline(voice[0])
+            chunks = [np.asarray(audio, dtype=np.float32) for _, _, audio in pipe(text, voice=voice, speed=speed) if audio is not None]
+        except Exception as e:  # a pipeline that loaded badly: load it again, once
+            log.warning("voice %s failed (%s); reloading it", voice, e)
+            _SPEECH.pop(voice[0], None)
+            gc.collect()
+            pipe = speech_pipeline(voice[0])
+            chunks = [np.asarray(audio, dtype=np.float32) for _, _, audio in pipe(text, voice=voice, speed=speed) if audio is not None]
     if not chunks:
         raise ValueError("Kokoro produced no audio.")
     pcm = (np.clip(np.concatenate(chunks), -1, 1) * 32767).astype("<i2").tobytes()
@@ -415,6 +472,7 @@ def worker() -> None:
         if not job or job["status"] != "running":
             continue
         started = time.time()
+        CURRENT.update(id=job_id, step=0, total=0, started=started)
         try:
             with GPU_LOCK:
                 path = run_job(job)
@@ -425,6 +483,7 @@ def worker() -> None:
             job.update(status="failed", error=f"{type(e).__name__}: {e}"[:500])
             torch.cuda.empty_cache()
         job["finished_at"] = time.time()
+        CURRENT.update(id=None, step=0, total=0)
         touch()
         save_jobs()
         threading.Thread(target=notify, args=(dict(job),), daemon=True).start()
@@ -453,6 +512,12 @@ def auth(authorization: str = Header(default="")) -> None:
     if not hmac.compare_digest(authorization.encode(), f"Bearer {TOKEN}".encode()):
         raise HTTPException(401, "Unauthorised.")
     touch()
+
+
+def auth_quiet(authorization: str = Header(default="")) -> None:
+    """The same check, without counting as use: a board watching progress never keeps the box awake."""
+    if not TOKEN or not hmac.compare_digest(authorization.encode(), f"Bearer {TOKEN}".encode()):
+        raise HTTPException(401, "Unauthorised.")
 
 
 class VideoIn(BaseModel):
@@ -505,6 +570,17 @@ def submit_video(body: VideoIn) -> dict:
     save_jobs()
     QUEUE.put(job_id)
     return {"id": job_id}
+
+
+@app.get("/v1/queue", dependencies=[Depends(auth_quiet)])
+def queue_state() -> dict:
+    """What the GPU is doing and what waits behind it, in order: real progress for the app's board."""
+    cur = CURRENT["id"]
+    waiting = sorted((j for j in JOBS.values() if j["status"] == "running" and j["id"] != cur), key=lambda j: j.get("created_at", 0))
+    return {
+        "current": {"id": cur, "step": CURRENT["step"], "total": CURRENT["total"], "elapsed": int(time.time() - CURRENT["started"]) if cur else 0} if cur else None,
+        "waiting": [j["id"] for j in waiting],
+    }
 
 
 @app.get("/v1/jobs/{job_id}", dependencies=[Depends(auth)])
