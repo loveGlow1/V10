@@ -4,7 +4,8 @@
 #
 #   git clone -b claude/gpu-open-models https://github.com/loveGlow1/V10 && bash V10/gpu/setup.sh
 #
-# Downloads about 250 GB of open model weights; on a fast link, 30–60 minutes.
+# Downloads about 375 GB of open model weights (needs a 500 GB disk); on a fast
+# link, 30–60 minutes. HunyuanVideo (+42 GB) only with GPU_ENABLE_HUNYUAN=1.
 # Prints the GPU_ENGINE_TOKEN to set on the app at the end.
 set -euo pipefail
 
@@ -31,21 +32,19 @@ fi
 
 # Weights, ahead of the first job so nobody waits on a download.
 export HF_HUB_ENABLE_HF_TRANSFER=1
-for repo in \
-  Wan-AI/Wan2.2-T2V-A14B-Diffusers \
-  Wan-AI/Wan2.2-I2V-A14B-Diffusers \
-  hunyuanvideo-community/HunyuanVideo \
-  Lightricks/LTX-Video \
-  Qwen/Qwen-Image \
-  black-forest-labs/FLUX.1-schnell; do
+REPOS="Wan-AI/Wan2.2-T2V-A14B-Diffusers Wan-AI/Wan2.2-I2V-A14B-Diffusers Lightricks/LTX-Video Qwen/Qwen-Image black-forest-labs/FLUX.1-schnell"
+grep -q '^GPU_ENABLE_HUNYUAN=1' "$APP/qs-gpu.env" 2>/dev/null && REPOS="$REPOS hunyuanvideo-community/HunyuanVideo"
+for repo in $REPOS; do
   echo "== $repo"
-  if [ "$repo" = "Lightricks/LTX-Video" ]; then
-    # Only the diffusers layout, not every single-file checkpoint in the repo.
-    hf download "$repo" --exclude "*.safetensors" >/dev/null
-    hf download "$repo" --include "*/*.safetensors" >/dev/null
-  else
-    hf download "$repo" >/dev/null
-  fi
+  case "$repo" in
+    # Only the diffusers layout, not the single-file checkpoints at the repo's
+    # root (225 GB of them for LTX, 24 GB for FLUX).
+    Lightricks/LTX-Video|black-forest-labs/FLUX.1-schnell)
+      hf download "$repo" --exclude "*.safetensors" >/dev/null
+      hf download "$repo" --include "*/*.safetensors" >/dev/null ;;
+    *) hf download "$repo" >/dev/null ;;
+  esac
+  df -h ~ | tail -1
 done
 
 sudo tee /etc/systemd/system/qs-gpu.service >/dev/null <<EOF

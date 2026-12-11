@@ -7,7 +7,7 @@ engine: clips go through the clip router, pictures through the flier chains.
 | Engine | Model | Used for |
 |---|---|---|
 | `wan` | Wan 2.2 A14B (T2V + I2V) | clips from text or a first frame, 720p, 5s |
-| `hunyuan` | HunyuanVideo | clips from text, 720p, 4–5s |
+| `hunyuan` | HunyuanVideo | clips from text, 720p, 4–5s (off unless `GPU_ENABLE_HUNYUAN=1` is in `~/qs-gpu/qs-gpu.env`: +42 GB) |
 | `ltx` | LTX-Video | fast drafts from text or a frame, 4–10s |
 | `gpu-qwen` | Qwen-Image | flier art and whole fliers (best open lettering) |
 | `gpu-flux` | FLUX.1-schnell | fast photographic art |
@@ -20,7 +20,7 @@ In the Brev console open the instance, then its Jupyter terminal:
 git clone -b claude/gpu-open-models https://github.com/loveGlow1/V10 && bash V10/gpu/setup.sh
 ```
 
-It installs everything, downloads the weights (~250 GB) and starts the
+It installs everything, downloads the weights (~375 GB; use a 500 GB disk) and starts the
 `qs-gpu` service on port 8000. At the end it prints `GPU_ENGINE_TOKEN`.
 
 Then publish port 8000 over https (from any machine with the Brev CLI):
