@@ -29,6 +29,12 @@ Voice:
   kokoro    Kokoro-82M: voice-overs in English, Spanish, French, Portuguese and
             Hindi. Runs on the CPU, so a voice line never waits behind a clip.
 
+Idle stop: with BREV_API_KEY in qs-gpu.env, the box stops itself through
+Brev after GPU_IDLE_STOP_MINUTES (default 30) with no job and no call from the
+app, so the GPU is billed only while it is used. The app wakes it again
+(lib/gpu-engine.ts wakeGpu). /health does not count as use: a board polling
+it never keeps the box awake.
+
 One GPU, one job at a time. Pipelines not in use are parked in CPU memory so a
 switch takes seconds, not a reload from disk.
 """
@@ -419,6 +425,7 @@ def worker() -> None:
             job.update(status="failed", error=f"{type(e).__name__}: {e}"[:500])
             torch.cuda.empty_cache()
         job["finished_at"] = time.time()
+        touch()
         save_jobs()
         threading.Thread(target=notify, args=(dict(job),), daemon=True).start()
 
@@ -445,6 +452,7 @@ def auth(authorization: str = Header(default="")) -> None:
         raise HTTPException(503, "GPU_ENGINE_TOKEN is not set on the GPU box.")
     if not hmac.compare_digest(authorization.encode(), f"Bearer {TOKEN}".encode()):
         raise HTTPException(401, "Unauthorised.")
+    touch()
 
 
 class VideoIn(BaseModel):
@@ -472,7 +480,8 @@ def health() -> dict:
     gpu = torch.cuda.get_device_name(0) if torch.cuda.is_available() else None
     waiting = sum(1 for j in JOBS.values() if j["status"] == "running")
     video = ["wan", "ltx"] + (["hunyuan"] if os.environ.get("GPU_ENABLE_HUNYUAN") != "0" else [])
-    return {"ok": True, "gpu": gpu, "video": video, "voice": ["kokoro"], **audio_installed(), "image": ["qwen", "flux"], "on_gpu": PIPES.on_gpu, "queued": waiting}
+    stop_in = max(0, int(IDLE_MINUTES * 60 - (time.time() - LAST_USE["t"]))) if brev_stop_configured() and not busy() else None
+    return {"ok": True, "gpu": gpu, "video": video, "voice": ["kokoro"], **audio_installed(), "image": ["qwen", "flux"], "on_gpu": PIPES.on_gpu, "queued": waiting, "idle_stop_in": stop_in}
 
 
 @app.post("/v1/video", dependencies=[Depends(auth)])
@@ -588,6 +597,59 @@ def files(name: str):
     return FileResponse(path, media_type="video/mp4" if name.endswith(".mp4") else "audio/mpeg")
 
 
+# ── Idle stop ─────────────────────────────────────────────────────────────
+
+IDLE_MINUTES = float(os.environ.get("GPU_IDLE_STOP_MINUTES", "30"))
+BREV_API = os.environ.get("BREV_API_URL", "https://brevapi.us-west-2-prod.control-plane.brev.dev")
+LAST_USE = {"t": time.time()}
+
+
+def touch() -> None:
+    LAST_USE["t"] = time.time()
+
+
+def brev_instance() -> str:
+    import socket
+
+    name = os.environ.get("BREV_INSTANCE_ID") or socket.gethostname()
+    return name[5:] if name.startswith("brev-") else name
+
+
+def brev_stop_configured() -> bool:
+    return bool(os.environ.get("BREV_API_KEY")) and IDLE_MINUTES > 0
+
+
+def busy() -> bool:
+    return any(j["status"] == "running" for j in JOBS.values()) or GPU_LOCK.locked() or _SPEECH_LOCK.locked()
+
+
+def idle_stopper() -> None:
+    if not brev_stop_configured():
+        log.info("idle stop is off (no BREV_API_KEY)")
+        return
+    log.info("idle stop: after %.0f minutes without use, instance %s", IDLE_MINUTES, brev_instance())
+    while True:
+        time.sleep(60)
+        if busy():
+            touch()
+            continue
+        if time.time() - LAST_USE["t"] < IDLE_MINUTES * 60:
+            continue
+        log.info("idle for %.0f minutes: stopping this instance through Brev", IDLE_MINUTES)
+        try:
+            req = urllib.request.Request(
+                f"{BREV_API}/api/workspaces/{brev_instance()}/stop",
+                method="PUT",
+                headers={"Authorization": f"Bearer {os.environ['BREV_API_KEY']}", "Content-Type": "application/json"},
+                data=b"{}",
+            )
+            urllib.request.urlopen(req, timeout=30).read()
+        except Exception as e:
+            log.warning("idle stop failed (%s); trying again later", e)
+        touch()  # once asked, wait a full idle period before asking again
+
+
 load_jobs()
 threading.Thread(target=worker, daemon=True).start()
 threading.Thread(target=sweeper, daemon=True).start()
+threading.Thread(target=idle_stopper, daemon=True).start()

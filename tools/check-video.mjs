@@ -373,7 +373,7 @@ const vplan = readFileSync(join(root, "src/lib/video/plan-video.ts"), "utf8");
 has(vplan.indexOf("unfilledPlaceholders(brief)") > 0 && vplan.indexOf("unfilledPlaceholders(brief)") < vplan.lastIndexOf("currentBalance("), "a first plan with [BLANKS] left is stopped before any credit");
 has(/FILLED\}\\n\$\{fill\}/.test(vplan) && /first && prompt\.trim\(\) && prompt\.trim\(\) !== \(video\.brief/.test(vws), "a reply before the first plan fills the blanks, and is kept with the brief");
 has(/owner\?\.intent === VIDEO_INTENT/.test(vpreview) && /videoBoardHtml\(/.test(vpreview), "the preview iframe shows the video board");
-has(/verifyBoardToken\(id/.test(vboard) && /Access-Control-Allow-Origin/.test(vboard) && /\{ video: video \? \{ id: video\.id, status: video\.status, title: video\.title \} : null, latest, renders, final \}/.test(vboard), "the board reads its video's state with a token for that video only");
+has(/verifyBoardToken\(id/.test(vboard) && /Access-Control-Allow-Origin/.test(vboard) && /video: video \? \{ id: video\.id, status: video\.status, title: video\.title \} : null,\s*latest,\s*renders,\s*final,/.test(vboard), "the board reads its video's state with a token for that video only");
 has(/setTimeout\(load,busy\?5000:30000\)/.test(vws), "the board updates itself as clips land");
 has(/rendered\.status === 402[\s\S]{0,300}you have \$\{await balanceOf/.test(vws) && /say "generate it"/.test(vws), "short of credits, the chat says how many it needs and how many you have");
 has(/const renderOnly = !first && RENDER_ONLY\.test/.test(vws), "\"render it\" renders the current plan without planning it again");
@@ -476,6 +476,7 @@ has(C.parseProvider(C.providerOf("wan", "0123456789abcdef0123456789abcdef"))?.en
 has(C.parseProvider("gpu:wan:../x") === null, "and nothing else does");
 has(C.durationFor("wan", 8) === 5 && C.durationFor("ltx", 7) === 8, "GPU clip lengths round to what each model makes");
 has(/gpuLineOf\(row\.provider\)/.test(stateSrc) && /settleGpuLineJob/.test(stateSrc), "a quiet GPU lip sync or score is asked about when the studio polls");
+has(/\/api\/workspaces\/\$\{/.test(readFileSync(join(root, "src/lib/gpu-engine.ts"), "utf8")) && /refuseWithoutCard\(/.test(readFileSync(join(root, "src/app/api/gpu/wake/route.ts"), "utf8")), "waking the GPU box needs a signed-in person with a card, and goes through Brev");
 has(/String\(body\?\.request_id \?\? ""\) !== gpuJob/.test(lineRoute) && /settleGpuLineJob\(/.test(lineRoute), "the GPU box's webhook names its own job, and the box is asked before believing it");
 const mixSrc = ["compose-local.ts", "cut-filters.ts", "cut-settings.ts"].map((f) => readFileSync(join(root, "src/lib/video", f), "utf8")).join("\n");
 has(/sidechaincompress=threshold=0\.05:ratio=8/.test(mixSrc) && /musicMixArgs\(\{ joined: input\.joined, music: musicPath/.test(mixSrc), "the score goes under the cut, ducked under the voice");

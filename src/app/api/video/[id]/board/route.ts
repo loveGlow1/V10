@@ -8,6 +8,7 @@
 
 import { NextResponse } from "next/server";
 
+import { gpuConfigured, gpuPower, gpuWakeable } from "@/lib/gpu-engine";
 import { createSupabaseServiceClient } from "@/lib/supabase-service";
 import { videoState } from "@/lib/video/state";
 import { verifyBoardToken } from "@/lib/video/workspace";
@@ -28,7 +29,14 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
      the references. */
   const { video, latest, renders, final } = body as { video?: Record<string, unknown>; latest?: unknown; renders?: unknown; final?: unknown };
   return NextResponse.json(
-    { video: video ? { id: video.id, status: video.status, title: video.title } : null, latest, renders, final },
+    {
+      video: video ? { id: video.id, status: video.status, title: video.title } : null,
+      latest,
+      renders,
+      final,
+      /* Whether our own GPU box is awake: it sleeps when idle and the board can wake it. */
+      gpu: gpuConfigured() ? { power: await gpuPower(), wakeable: gpuWakeable() } : null,
+    },
     { status: state.status, headers: cors },
   );
 }

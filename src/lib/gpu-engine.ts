@@ -197,3 +197,65 @@ export async function gpuSpeak(input: { text: string; voiceId: string }): Promis
     return { ok: false, error: "Could not reach the GPU engine for the voice." };
   }
 }
+
+/* ── Power: the box sleeps when idle and is woken on demand ────────────────
+ * The box stops itself through Brev after GPU_IDLE_STOP_MINUTES without use
+ * (gpu/server.py). With BREV_API_KEY and BREV_INSTANCE_ID on the deployment,
+ * the app can see whether it is up and start it again. Brev's API is the one
+ * its own CLI uses: PUT /api/workspaces/{id}/start, GET /api/workspaces/{id}. */
+
+const BREV_API = "https://brevapi.us-west-2-prod.control-plane.brev.dev";
+
+export type GpuPower = "ready" | "starting" | "stopped" | "unknown";
+
+export const gpuWakeable = (env: Env = process.env) => Boolean(env.BREV_API_KEY && /^[a-z0-9]{6,40}$/.test((env.BREV_INSTANCE_ID ?? "").trim()));
+
+const brev = (path: string, method: "GET" | "PUT") =>
+  fetch(`${BREV_API}/api/workspaces/${(process.env.BREV_INSTANCE_ID ?? "").trim()}${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${process.env.BREV_API_KEY}`, "Content-Type": "application/json" },
+    ...(method === "PUT" ? { body: "{}" } : {}),
+    signal: AbortSignal.timeout(15000),
+    cache: "no-store",
+  });
+
+/* Asked often by every open board, so kept for a few seconds. */
+let powerCache: { at: number; value: GpuPower } | null = null;
+
+/** Whether the box can take work now: its server answers, or else what Brev says it is doing. */
+export async function gpuPower(): Promise<GpuPower> {
+  if (powerCache && Date.now() - powerCache.at < 8000) return powerCache.value;
+  const base = gpuBase();
+  let value: GpuPower = "unknown";
+  if (base) {
+    const health = await fetch(`${base}/health`, { signal: AbortSignal.timeout(4000), cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    if (health && (health as { ok?: unknown }).ok === true) value = "ready";
+  }
+  if (value !== "ready" && gpuWakeable()) {
+    const status = await brev("", "GET")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((w) => String((w as { status?: unknown } | null)?.status ?? ""))
+      .catch(() => "");
+    /* RUNNING without an answering server: booted, the server still loading. */
+    value = status === "STOPPED" || status === "STOPPING" ? "stopped" : status === "RUNNING" || status === "STARTING" || status === "DEPLOYING" ? "starting" : "unknown";
+  }
+  powerCache = { at: Date.now(), value };
+  return value;
+}
+
+/** Starts the box. Starting one that is already up changes nothing. */
+export async function wakeGpu(): Promise<{ ok: true; power: GpuPower } | { ok: false; error: string }> {
+  if (!gpuWakeable()) return { ok: false, error: "Waking the GPU needs BREV_API_KEY and BREV_INSTANCE_ID on the deployment." };
+  const now = await gpuPower();
+  if (now === "ready" || now === "starting") return { ok: true, power: now };
+  try {
+    const response = await brev("/start", "PUT");
+    powerCache = null;
+    if (response.ok) return { ok: true, power: "starting" };
+    return { ok: false, error: response.status === 401 || response.status === 403 ? "Brev refused the API key." : `Brev could not start the GPU (${response.status}).` };
+  } catch {
+    return { ok: false, error: "Could not reach Brev." };
+  }
+}

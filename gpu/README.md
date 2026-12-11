@@ -51,6 +51,25 @@ Redeploy. While both are set:
 
 Remove the two variables to take the box out of every chain.
 
+## Sleep when idle, wake on demand
+
+The box bills by the hour, so it stops itself after 30 minutes with no job
+and no call from the app (`GPU_IDLE_STOP_MINUTES` to change it, `0` to turn
+it off). The video board shows whether the GPU is awake; when it is asleep,
+**Generate video** wakes it and starts filming as soon as it answers (about
+5–10 minutes), and **Wake** wakes it ahead of time.
+
+1. In the Brev console, create an API key (Settings → API keys).
+2. On the box, add it to `~/qs-gpu/qs-gpu.env` and restart:
+
+   ```bash
+   echo "BREV_API_KEY=<the key>" >> ~/qs-gpu/qs-gpu.env && sudo systemctl restart qs-gpu
+   ```
+3. On the deployment, set the same key as `BREV_API_KEY`, and
+   `BREV_INSTANCE_ID` to the instance's id (`brev ls`).
+
+A stopped box keeps its disk, models and port address; only storage is billed.
+
 ## Notes
 
 - One job at a time. A picture waits behind a clip that is rendering, and a

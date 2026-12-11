@@ -645,7 +645,7 @@ export default function PreviewPanel({
     if (!project?.id || project.intent !== "video") return;
     const projectId = project.id;
     function onMessage(event: MessageEvent) {
-      const data = event.data as { source?: string; state?: string; detail?: { sound?: unknown; generate?: unknown } } | null;
+      const data = event.data as { source?: string; state?: string; detail?: { sound?: unknown; generate?: unknown; wake?: unknown } } | null;
       if (!data || data.source !== "quickstark-preview") return;
       if (event.source !== frameRef.current?.contentWindow) return;
       /* The board's "Open the editor": the preview is sandboxed, so a tab it
@@ -659,6 +659,11 @@ export default function PreviewPanel({
         return;
       }
       if (data.state !== "ask") return;
+      /* The board's Wake GPU: starts the self-hosted GPU box, which sleeps when idle. */
+      if (data.detail?.wake === true) {
+        void fetch("/api/gpu/wake", { method: "POST" }).catch(() => {});
+        return;
+      }
       /* The board's Generate button: a fixed message, which renders the plan as it is. */
       if (data.detail?.generate === true) {
         askChat({ projectId, texts: ["Generate it"] });

@@ -14,6 +14,7 @@ through to the next one when an engine refuses or fails.
 | `FAL_KEY` | Seedance 1.5 Pro on fal (text-to-video); lip sync, the clone avatar, music and fal's compose when Runware is not connected |
 | `VIDEO_PRODUCTION_ENGINE` | `fal` or `runware`: pins the production line where both keys are set |
 | `N8N_WEBHOOK_URL` + `N8N_WEBHOOK_TOKEN` | MiniMax-H3 clips and MiniMax speech through the n8n render workflow, on the MiniMax usage credit. This is tried **first** by default. |
+| `BREV_API_KEY` + `BREV_INSTANCE_ID` | Lets the app see whether the GPU box is awake and wake it (`/api/gpu/wake`, the board's Wake and Generate). The box stops itself when idle. See `gpu/README.md`. |
 | `IDEOGRAM_API_KEY` | Ideogram 3: graphic flier art, and the UGC creator keyframe (photoreal, exact aspect) |
 | `OPENAI_API_KEY` | gpt-image-2: photographic flier art, keyframe fallback (`OPENAI_IMAGE_MODEL` overrides the model) |
 | `GEMINI_API_KEY` | Gemini image (Nano Banana Pro): fallback for both |
