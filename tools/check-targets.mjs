@@ -48,7 +48,7 @@ const has = (cond, t, d) => {
 const resolve = (target, brief) => T.resolveTarget(T.parseTarget(target), brief);
 
 console.log("tabs");
-has(T.CATEGORIES.join() === "web_app,website,fliers,video,mobile_app", "five tabs, in the spec's order");
+has(T.CATEGORIES.join() === "web_app,website,fliers,video", "four tabs, in order — Mobile App was removed");
 for (const category of T.CATEGORIES) has(T.SUBTYPES[category].length >= 2, `${category} has sub-types`);
 
 console.log("\nparsing what arrives in a URL");
@@ -77,20 +77,15 @@ has(resolve("fliers", "a poster for our jazz night").subtype.id === "event_flyer
 has(resolve("video", "a tiktok for my coffee brand").subtype.id === "social_reel", "tiktok → reel");
 has(resolve("video", "a tutorial on setting up the app").subtype.id === "explainer_video", "tutorial → explainer");
 has(resolve("video", "announce our new headphones").subtype.id === "product_launch", "announcement → launch");
-has(resolve("mobile_app", "a habit tracker").subtype.id === "pwa", "default mobile → PWA");
-has(resolve("mobile_app", "an android app for my gym").subtype.id === "native_mobile", "android → native-style");
+has(T.parseTarget({ category: "mobile_app" }) === null && !("mobile_app" in T.SUBTYPES), "there is no Mobile App tab, and a request naming it is not a target");
 for (const category of ["fliers", "video"]) has(T.SUBTYPES[category].every((entry) => entry.kind === "landing"), `${category} builds as a single page`);
-for (const id of ["pwa", "native_mobile"]) has(T.SUBTYPES.mobile_app.find((e) => e.id === id).kind === "webapp", `${id} builds as a web app`);
 
 console.log("\nthe tab follows the sentence");
 has(T.categoryFor("design a flyer for my church concert") === "fliers", "flyer → Fliers");
 has(T.categoryFor("make a reel for our launch") === "video", "reel → Video");
-/* Mobile App is coming soon: its builder is not ready, so a mobile brief
-   does not move the tab there, and the route refuses it before anything that
-   costs. Flip these back when COMING_SOON no longer holds it. */
-has(T.isComingSoon("mobile_app") === true, "Mobile App is coming soon");
-has(T.categoryFor("build a mobile app for tracking runs") === null, "a mobile brief does not move the tab to a coming-soon one");
-has(/coming soon/.test(T.comingSoonMessage("mobile_app")) && /no credits/.test(T.comingSoonMessage("mobile_app")), "and the refusal says nothing was charged");
+/* Mobile App was removed: a mobile brief does not move the tab, and nothing is coming soon. */
+has(T.COMING_SOON.size === 0, "no tab is marked coming soon");
+has(T.categoryFor("build a mobile app for tracking runs") === null, "a mobile brief does not move the tab");
 {
   const buildRoute = readFileSync(join(process.cwd(), "src/app/api/build/route.ts"), "utf8");
   const at = (needle) => buildRoute.indexOf(needle);
@@ -108,8 +103,6 @@ const flier = T.targetBrief(resolve("fliers", "a poster for our jazz night"));
 has(/NOT A WEBSITE/.test(flier) && /aspect ratio/i.test(flier) && /A4/.test(flier) && /Download PNG/.test(flier), "fliers: canvas, ratio, A4, download");
 const video = T.targetBrief(resolve("video", "a tiktok for my brand"));
 has(/scene/i.test(video) && /voiceover/i.test(video) && /shot/i.test(video) && /9:16/.test(video), "video: scenes, shots, voiceover, 9:16");
-const mobile = T.targetBrief(resolve("mobile_app", "a habit tracker"));
-has(/44/.test(mobile) && /bottom tab/i.test(mobile) && /safe-area/.test(mobile), "mobile: 44px, bottom tabs, safe areas");
 const site = T.targetBrief(resolve("website", "a blog about tea"));
 has(/SEO/.test(site) && /<article>/.test(site) && /reading time/.test(site), "website: SEO, semantic HTML, the blog's own rules");
 const app = T.targetBrief(resolve("web_app", "a CRM"));
