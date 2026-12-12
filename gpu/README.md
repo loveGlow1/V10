@@ -91,6 +91,13 @@ A stopped box keeps its disk, models and port address; only storage is billed.
 - The app sends every scene to Wan by default, so one model stays on the GPU
   instead of swapping between scenes.
 - HunyuanVideo 1.5 runs 30 steps (`GPU_HUNYUAN_STEPS`).
+- **Fair turns:** jobs from different videos take turns (the video served
+  longest ago goes next), and same-shape Wan scenes from every video share a
+  batch, so a new video never waits behind another video's whole queue.
+- **Time limit:** no job holds the GPU longer than 5 minutes of rendering
+  (`GPU_JOB_MAX_SECONDS`, `0` for none); past it the job fails and the app
+  hands the scene to its next engine. HunyuanVideo renders at 480p
+  (`GPU_HUNYUAN_RES=720` for 720p) to stay inside it.
 - **All scenes at once:** a video's Wan text-to-video scenes of the same
   shape are made in one pipeline call and finish together (`GPU_BATCH`,
   default 10; `1` for one at a time). A batch too big for memory splits in

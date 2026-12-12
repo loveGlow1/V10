@@ -89,6 +89,8 @@ FPS = {"wan": 16, "hunyuan": 24, "ltx": 24}
 
 # Wan renders at 480p by default: with the 4-step LoRA a clip takes well under
 # a minute, and the app's cut scales it up. GPU_WAN_RES=720 for full 720p.
+if os.environ.get("GPU_HUNYUAN_RES", "480") != "720":
+    SIZES["hunyuan"] = {"16:9": (848, 480), "9:16": (480, 848), "1:1": (640, 640), "4:5": (576, 720)}
 if os.environ.get("GPU_WAN_RES", "480") != "720":
     SIZES["wan"] = {"16:9": (832, 480), "9:16": (480, 832), "1:1": (624, 624), "4:5": (544, 672)}
 
@@ -142,12 +144,27 @@ def _lightning(pipe, name: str) -> bool:
 CURRENT: dict = {"id": None, "ids": [], "step": 0, "total": 0, "started": 0.0}
 
 
+# No job holds the GPU longer than this (the model's own run, not its load):
+# past it the job is stopped and fails, and the app hands the scene to its
+# next engine — one slow scene can never freeze everyone behind it.
+JOB_MAX_SECONDS = float(os.environ.get("GPU_JOB_MAX_SECONDS", "300"))
+
+
+class TookTooLong(RuntimeError):
+    pass
+
+
 def run_pipe(pipe, total: int, **kw):
-    """Calls a pipeline with a step callback that reports progress; without it where a pipeline has none."""
+    """Calls a pipeline with a step callback that reports progress and enforces the time limit."""
+    batch = len(kw["prompt"]) if isinstance(kw.get("prompt"), list) else 1
+    budget = JOB_MAX_SECONDS + 15 * (batch - 1)
+    began = time.time()
     CURRENT.update(step=0, total=total)
 
     def on_step(_pipe, i, _t, kwargs):
         CURRENT["step"] = i + 1
+        if JOB_MAX_SECONDS > 0 and time.time() - began > budget:
+            raise TookTooLong(f"Took longer than {max(1, round(budget / 60))} min on the GPU; stopped so others are not held up.")
         return kwargs
 
     try:
@@ -533,6 +550,32 @@ def finish(job: dict, path=None, error: str = "") -> None:
     threading.Thread(target=notify, args=(dict(job),), daemon=True).start()
 
 
+# Fair turns: each video waits its turn, not behind another video's whole
+# queue. The next job is the oldest one from the video served longest ago;
+# same-shape Wan scenes from every video still share its batch.
+LAST_SERVED: dict = {}
+
+
+def group_of(job: dict) -> str:
+    import re as _re
+
+    m = _re.search(r"/api/video/([0-9a-f-]{36})/", job.get("webhook_url") or "")
+    return m.group(1) if m else job["id"]
+
+
+def pick_fair():
+    live = [jid for jid in PENDING if JOBS.get(jid, {}).get("status") == "running"]
+    for jid in list(PENDING):
+        if jid not in live:
+            PENDING.remove(jid)
+    if not live:
+        return None
+    jid = min(live, key=lambda j: (LAST_SERVED.get(group_of(JOBS[j]), 0.0), live.index(j)))
+    PENDING.remove(jid)
+    LAST_SERVED[group_of(JOBS[jid])] = time.time()
+    return JOBS[jid]
+
+
 def worker() -> None:
     import queue as q
 
@@ -545,8 +588,8 @@ def worker() -> None:
                 PENDING.append(QUEUE.get_nowait())
             except q.Empty:
                 break
-        job = JOBS.get(PENDING.popleft())
-        if not job or job["status"] != "running":
+        job = pick_fair()
+        if not job:
             continue
         batch = [job]
         key = batch_key(job)
@@ -557,6 +600,8 @@ def worker() -> None:
                     batch.append(other)
                     PENDING.remove(other_id)
         started = time.time()
+        for j in batch:
+            LAST_SERVED[group_of(j)] = started
         CURRENT.update(id=job["id"], ids=[j["id"] for j in batch], step=0, total=0, started=started)
         try:
             with GPU_LOCK:
