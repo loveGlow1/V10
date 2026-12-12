@@ -93,7 +93,7 @@ export default function VideoTypeGrid({
       {/* A phone gets the showcase: one card at a time, centred and full
           size, its neighbours shrunk and blurred at the edges. */}
       <div className="md:hidden">
-        <MobileShowcase ids={[...GRID, "photo_to_video"]} selected={selected} onSelect={onSelect} />
+        <MobileShowcase ids={GRID} selected={selected} onSelect={onSelect} />
         <Link href="/dashboard/video" className="mt-3 block text-center text-[12.5px] text-muted hover:text-ink">Your videos →</Link>
       </div>
 
@@ -114,7 +114,7 @@ export default function VideoTypeGrid({
           }}
           className="flex snap-x overflow-x-auto pb-2 pt-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
-          <div className="mx-auto flex w-max gap-4 px-1">{[...GRID, "photo_to_video" as const].map((id) => card(id))}</div>
+          <div className="mx-auto flex w-max gap-4 px-1">{GRID.map((id) => card(id))}</div>
         </div>
         {(["left", "right"] as const).map((side) =>
           edges[side] ? (
