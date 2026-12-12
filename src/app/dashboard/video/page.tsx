@@ -95,7 +95,7 @@ export default function VideosPage() {
           const status = STATUS[row.status] ?? { label: row.status, tone: "text-muted bg-layer/[0.06]" };
           return (
             <li key={row.id} className="flex items-center gap-2 rounded-[14px] border border-line/[0.08] bg-panel px-3 py-2.5 hover:border-line/[0.16]">
-              <Link href={row.project_id ? `/dashboard/project/${row.project_id}` : `/dashboard/video/${row.id}`} className="flex min-w-0 flex-1 items-center gap-3">
+              <Link href={row.project_id ? `/dashboard/project/${row.project_id}` : `/dashboard/video/${row.id}/edit`} className="flex min-w-0 flex-1 items-center gap-3">
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-layer/[0.06]">{Icon && <Icon className="h-4 w-4 text-soft" />}</span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[14px] text-ink">{row.title}</span>
