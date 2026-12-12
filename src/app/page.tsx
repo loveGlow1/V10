@@ -947,7 +947,7 @@ export default function LandingPage() {
                 ramp is graded so the green line lands on one row from 1024px up. */}
             <h1 className="text-balance text-3xl md:text-4xl 2xl:text-5xl 3xl:text-6xl font-bold tracking-tighter leading-[1.15] text-ink">
               <span className="block metal-shimmer">Build Full-Stack</span>
-              <span className="block" style={{ color: "#70F39B" }}>Web &amp; Mobile Apps in Minutes</span>
+              <span className="block" style={{ color: "#70F39B" }}>Web Apps in Minutes</span>
             </h1>
           </div>
 
@@ -1288,7 +1288,7 @@ export default function LandingPage() {
               </span>
             </a>
             <p className="mt-5 text-sm leading-relaxed text-brandTextSec">
-              Build Full-Stack <span className="text-brandGreen">Web &amp; Mobile Apps in Minutes</span> with one cohesive platform for product generation, infrastructure, and launch-ready workflows.
+              Build Full-Stack <span className="text-brandGreen">Web Apps in Minutes</span> with one cohesive platform for product generation, infrastructure, and launch-ready workflows.
             </p>
           </Reveal>
 

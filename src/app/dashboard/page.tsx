@@ -34,7 +34,6 @@ import SupportChat from "./components/SupportChat";
 import ImportFromGitHub from "./components/ImportFromGitHub";
 import { CardWelcomeBanner } from "./components/billing/CardWelcome";
 import PhoneField from "./components/PhoneField";
-import { ComingSoonModal } from "./components/ComingSoon";
 import ChoiceSheet, { type ChoiceRow } from "./components/ChoiceSheet";
 import Popover from "./components/workspace/Popover";
 import { ProviderMark } from "./components/workspace/modelMarks";
@@ -64,7 +63,6 @@ import {
   Globe,
   Settings,
   Clapperboard,
-  Smartphone,
   Mic,
   MicOff,
   Layers,
@@ -126,12 +124,6 @@ const STARTERS: Record<Category, Starter[]> = {
     { label: "AI agent", icon: Bot, prompt: "Build an AI assistant app that answers questions about my business from a chat window." },
     { label: "Internal tool", icon: Settings, prompt: "Build an internal tool where my team signs in and tracks requests in a shared table." },
   ],
-  mobile_app: [
-    { label: "Fitness tracker", icon: Smartphone, prompt: "Build a fitness tracker mobile app for iOS and Android that logs workouts and shows weekly progress." },
-    { label: "Delivery app", icon: ShoppingBag, prompt: "Build a delivery mobile app where customers order, pay and track their delivery." },
-    { label: "Social feed", icon: ImageIcon, prompt: "Build a social mobile app with a photo feed, likes, comments and profiles." },
-    { label: "Habit tracker", icon: Check, prompt: "Build a habit tracker mobile app with daily check-ins, streaks and reminders." },
-  ],
   fliers: [
     { label: "Sale promo", icon: Sparkles, prompt: "Design a flyer for a summer sale, 30% off everything this weekend." },
     { label: "Event", icon: Clock, prompt: "Design a flyer for our community event with the date, time and place." },
@@ -160,7 +152,6 @@ const STARTERS: Record<Category, Starter[]> = {
 const categoryTabs = [
   { id: "website", icon: AppWindow, phone: AppWindow },
   { id: "web_app", icon: Layers, phone: Globe },
-  { id: "mobile_app", icon: Smartphone, phone: Smartphone },
   { id: "fliers", icon: ImageIcon, phone: ImageIcon },
   { id: "video", icon: Clapperboard, phone: Video },
 ] satisfies { id: Category; icon: LucideIcon; phone: LucideIcon }[];
@@ -170,7 +161,6 @@ const categoryTabs = [
 const PLACEHOLDER: Record<Category, string> = {
   website: "Build a landing page for my bakery…",
   web_app: "Build a booking app where customers log in…",
-  mobile_app: "Build a fitness tracker app for iOS and Android…",
   fliers: "Design a flyer for a summer sale, 30% off…",
   video: "Create a 30-second promo video for…",
 };

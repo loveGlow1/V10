@@ -1,6 +1,6 @@
 /* The five tabs above the composer, and what each one does to a build.
  *
- * A tab is a CATEGORY: Web App, Website, Fliers, Video, Mobile App. Inside it
+ * A tab is a CATEGORY: Web App, Website, Fliers, Video. Inside it
  * sits a SUB-TYPE — a CRM under Web App, a blog under Website, a story graphic
  * under Fliers — read from the sentence unless somebody picked one. Neither is
  * a new blueprint. Each sub-type is built on one of the five build kinds
@@ -20,7 +20,7 @@
 
 import { heuristicKind, labelledKind, type BuildKind } from "./kinds";
 
-export const CATEGORIES = ["web_app", "website", "fliers", "video", "mobile_app"] as const;
+export const CATEGORIES = ["web_app", "website", "fliers", "video"] as const;
 export type Category = (typeof CATEGORIES)[number];
 
 export function isCategory(value: unknown): value is Category {
@@ -32,18 +32,14 @@ export const CATEGORY_LABEL: Record<Category, string> = {
   website: "Website",
   fliers: "Flyers",
   video: "Video",
-  mobile_app: "Mobile App",
 };
 
 /* ── Coming soon ───────────────────────────────────────────────────────
  *
- * A tab shown but not yet buildable. Mobile App is here because its
- * pipeline is not built: a build from it would charge for a generic web app
- * dressed in mobile rules. So the tab says "Soon" and cannot be picked, the
- * prompt cannot move the tab to it, and the build route refuses it before
- * anything that costs — a request that names it from anywhere else is
- * turned away rather than half-built. Remove the id to open it again. */
-export const COMING_SOON: ReadonlySet<Category> = new Set<Category>(["mobile_app"]);
+ * A tab shown but not yet buildable: it says "Soon" and cannot be picked,
+ * the prompt cannot move the tab to it, and the build route refuses it
+ * before anything that costs. None at the moment (Mobile App was removed). */
+export const COMING_SOON: ReadonlySet<Category> = new Set<Category>([]);
 
 export function isComingSoon(category: Category): boolean {
   return COMING_SOON.has(category);
@@ -253,27 +249,6 @@ export const SUBTYPES: Record<Category, SubType[]> = {
       ],
     },
   ],
-  mobile_app: [
-    {
-      id: "pwa",
-      label: "Mobile web app",
-      kind: "webapp",
-      blurb: "Installable, mobile-first, works in any phone browser",
-      focus: [
-        "An installable Progressive Web App: a web app manifest (name, icons, theme colour, display: standalone) and the meta tags that let it be added to a home screen.",
-      ],
-    },
-    {
-      id: "native_mobile",
-      label: "Native-style app",
-      kind: "webapp",
-      blurb: "Native look and feel, delivered as an installable app",
-      match: /\b(react native|flutter|native|ios|iphone|android|app store|play store|swift|kotlin)\b/i,
-      focus: [
-        "The person asked for a native app. Build it as an installable PWA that looks and behaves like one — native-style headers, sheets that slide up, list rows with chevrons, haptic-feeling press states — and say once, in the app's README, that a React Native or Flutter export is not part of this build.",
-      ],
-    },
-  ],
 };
 
 /* What every sub-type in a category gets — the spec's "under the hood". */
@@ -301,12 +276,6 @@ const CATEGORY_FOCUS: Record<Category, string[]> = {
     "For every scene, a motion-generation prompt (for a text-to-video model) written out in the shot list, so each scene can be rendered as real footage later.",
     "Total running time is the sum of the scene durations and is shown on the player.",
     "No navigation, no marketing sections, no forms — the player and its script are the whole page.",
-  ],
-  mobile_app: [
-    "Mobile first: designed at 390px wide and centred in a phone-width column on larger screens.",
-    "Touch: every tap target at least 44×44px, bottom tab navigation for the main sections (3–5 tabs, icon and label), primary actions within thumb reach at the bottom.",
-    "Gestures where a phone user expects them: swipe to dismiss sheets, pull to refresh lists, horizontal swipe on carousels.",
-    "Respect the viewport: viewport meta with viewport-fit=cover, safe-area insets (env(safe-area-inset-*)) on the top bar and tab bar, no horizontal scroll, no hover-only controls.",
   ],
 };
 
@@ -364,11 +333,8 @@ export function resolveTarget(target: Target, brief: string): ResolvedTarget {
 export function categoryFor(brief: string): Category | null {
   if (/\b(flyer|flier|poster|banner|instagram post|social (media )?post|story graphic|thumbnail|invitation card)\b/i.test(brief)) return "fliers";
   if (/\b(video|reel|tiktok|youtube short|commercial|animation|animated explainer|trailer)\b/i.test(brief)) return "video";
-  /* A mobile brief does not move the tab while Mobile App is coming soon:
-     the tab would land somewhere that cannot build. */
-  if (/\b(mobile app|phone app|ios app|android app|react native|flutter|app store|play store|pwa)\b/i.test(brief)) {
-    return isComingSoon("mobile_app") ? null : "mobile_app";
-  }
+  /* There is no Mobile App tab: a mobile brief does not move the tab. */
+  if (/\b(mobile app|phone app|ios app|android app|react native|flutter|app store|play store|pwa)\b/i.test(brief)) return null;
   const read = heuristicKind(brief);
   if (!read || read.confidence < 0.8) return null;
   return read.kind === "webapp" ? "web_app" : "website";
@@ -386,5 +352,4 @@ ${rules.map((rule) => `- ${rule}`).join("\n")}`;
    categories whose output is a stand-in carry one. */
 export const CATEGORY_NOTE: Partial<Record<Category, string>> = {
   fliers: "Built at its exact print or post size, with a Download PNG button.",
-  mobile_app: "Built as an installable mobile app that runs in any phone browser.",
 };
