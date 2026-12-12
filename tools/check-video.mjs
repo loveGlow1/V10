@@ -1155,5 +1155,20 @@ console.log("\none + in every composer");
   STUDIO_GONE || has([home, ws, dir].every((src) => /<AddMenu /.test(src)) && !/aria-label="Attach images"/.test(home) && !/aria-label="Upload file or assets"/.test(ws), "Home, the workspace chat and the Creative Director all use that same +");
 }
 
+console.log("\ntry again makes only what failed");
+{
+  const ws = readFileSync(join(root, "src/lib/video/workspace.ts"), "utf8");
+  const sr = readFileSync(join(root, "src/lib/video/start-render.ts"), "utf8");
+  const pp = readFileSync(join(root, "src/app/dashboard/components/workspace/PreviewPanel.tsx"), "utf8");
+  const ge = readFileSync(join(root, "src/lib/gpu-engine.ts"), "utf8");
+  const body = ws.match(/export function asksRetry\(text: string\): boolean \{([\s\S]*?)\n\}/)?.[1] ?? "return false;";
+  const asksRetry = new Function("text", body.replace(/: string/g, ""));
+  has(["Try again", "retry", "fix it", "the voice over is missing", "voice still shows red", "redo the music", "missing voiceover"].every((t) => asksRetry(t)) && !["make the hook funnier", "change scene 2 to a beach", "make it longer"].some((t) => asksRetry(t)), "'try again', 'fix it', 'the voice is missing' are a retry; a change to the video is not");
+  has(/const retry = failed\.size > 0 && \(asksRetry\(prompt\) \|\| \(voiceFailed && wantsNarration\(prompt\)\)\)/.test(ws) && /startRender\(writer, userId, video\.id, \{ retryFailed: true \}, origin\)/.test(ws), "the chat retries what failed — 'add the voice-over' on a video whose voice lines failed makes them again, without asking a model or making anything twice");
+  has(/!madeSince\.has\(`\$\{r\.engine\}:\$\{r\.scene\}`\)/.test(sr), "a retry skips a piece that failed once and then landed");
+  has(/function linesFailed\(\)/.test(ws) && /\(\(!state\.final&&failed\)\|\|lf\)\?reasons\(\)/.test(ws) && /detail:\{retry:true\}/.test(ws) && /detail\?\.retry === true\) \{\s*askChat\(\{ projectId, texts: \["Try again"\] \}\)/.test(pp), "the board offers Try again for failed voice, lip sync or music even once the cut is made, and it retries rather than generating everything");
+  has(/\[502, 503, 504, 521, 522, 523, 524, 530\]\.includes\(response\.status\)/.test(ge) && /The GPU box didn't answer/.test(ge), "a dead tunnel (530) says the GPU box didn't answer, not that a gateway blocked it");
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
