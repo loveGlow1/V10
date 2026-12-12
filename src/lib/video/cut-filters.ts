@@ -65,6 +65,8 @@ export type Words = {
   headline?: string | null;
   /** The spoken line, as a caption. */
   caption?: string | null;
+  /** UGC captions: the line in short pieces, each shown for its share of the voice (seconds from the scene's start). */
+  chunks?: { file: string; from: number; to: number }[] | null;
   captionPosition?: CaptionPosition;
   captionSize?: CaptionSize;
   captionStyle?: CaptionStyle;
@@ -88,7 +90,18 @@ export function wordsFilter(words: Words, width: number, height: number): string
       `drawtext=fontfile=${words.fontPath}:textfile=${file("headline")}:fontcolor=white:fontsize=${Math.round(small * 0.055)}:x=(w-text_w)/2:y=${top ? "h*0.80-text_h/2" : "h*0.11"}:box=1:boxcolor=black@0.55:boxborderw=${Math.round(small * 0.02)}:line_spacing=8`,
     );
   }
-  if (words.caption) {
+  if (words.chunks?.length) {
+    /* The UGC look: two to four words at a time, bold white with a thick
+       black edge and a soft shadow, in the lower middle, each piece on
+       screen while it is said. */
+    const size = Math.round(small * (words.captionSize === "small" ? 0.065 : words.captionSize === "large" ? 0.095 : 0.08));
+    const y = words.captionPosition === "top" ? "h*0.16" : words.captionPosition === "middle" ? "(h-text_h)/2" : "h*0.70-text_h/2";
+    for (const chunk of words.chunks) {
+      parts.push(
+        `drawtext=fontfile=${words.fontPath}:textfile=${chunk.file}:fontcolor=white:borderw=${Math.max(3, Math.round(size * 0.14))}:bordercolor=black:shadowcolor=black@0.55:shadowx=0:shadowy=${Math.max(2, Math.round(size * 0.06))}:fontsize=${size}:x=(w-text_w)/2:y=${y}:enable='between(t,${chunk.from.toFixed(2)},${chunk.to.toFixed(2)})'`,
+      );
+    }
+  } else if (words.caption) {
     const size = Math.round(small * (words.captionSize === "small" ? 0.045 : words.captionSize === "large" ? 0.072 : 0.058));
     const y = words.captionPosition === "top" ? "h*0.12" : words.captionPosition === "middle" ? "(h-text_h)/2" : "h*0.80-text_h/2";
     const style =
@@ -383,4 +396,39 @@ export function musicMixArgs(input: {
 export function finishArgs(input: { source: string; out: string; loudness: boolean; silent: boolean }): string[] {
   if (input.silent || !input.loudness) return ["-hide_banner", "-y", "-i", input.source, "-c", "copy", "-movflags", "+faststart", input.out];
   return ["-hide_banner", "-y", "-i", input.source, "-c:v", "copy", "-af", "loudnorm=I=-14:TP=-1.5:LRA=11", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", input.out];
+}
+
+/**
+ * A spoken line in UGC caption pieces: two to four words each (a piece ends
+ * early at a comma or a full stop), timed over the voice by their share of its
+ * letters, so each is on screen while it is said. Pure.
+ */
+export function captionChunks(line: string, seconds: number): { text: string; from: number; to: number }[] {
+  const words = line.replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
+  if (!words.length || !(seconds > 0)) return [];
+  const pieces: string[][] = [];
+  let piece: string[] = [];
+  for (const word of words) {
+    piece.push(word);
+    const breaks = /[.,!?;:—]$/.test(word);
+    if (piece.length >= 4 || (piece.length >= 2 && breaks) || (piece.join(" ").length >= 16 && piece.length >= 2)) {
+      pieces.push(piece);
+      piece = [];
+    }
+  }
+  if (piece.length) {
+    /* A last lone word joins the piece before it only while that stays short. */
+    const before = pieces[pieces.length - 1];
+    if (piece.length === 1 && before && before.length < 4 && [...before, ...piece].join(" ").length <= 18) before.push(...piece);
+    else pieces.push(piece);
+  }
+  const weight = (p: string[]) => p.join(" ").length + 2;
+  const total = pieces.reduce((sum, p) => sum + weight(p), 0);
+  let at = 0;
+  return pieces.map((p) => {
+    const span = (weight(p) / total) * seconds;
+    const out = { text: p.join(" ").replace(/\s*[,;:—–-]+$/, "").trim(), from: at, to: at + span };
+    at += span;
+    return out;
+  });
 }

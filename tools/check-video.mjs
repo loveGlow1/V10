@@ -145,7 +145,7 @@ has(/upload/i.test(integrationsList.slice(integrationsList.indexOf('id: "storage
   const c = ["compose-local.ts", "cut-filters.ts", "cut-settings.ts"].map((f) => readFileSync(join(process.cwd(), "src/lib/video", f), "utf8")).join("\n");
   has(/setpts=PTS\*\$\{input\.stretch\.toFixed\(4\)\}/.test(c) && /Math\.min\(1\.4, Math\.max\(1, seconds \/ clip\)\)/.test(c), "a clip shorter than its line is slowed to fit (up to 1.4×) before its last frame is held");
   has(/loudnorm=I=-14:TP=-1\.5:LRA=11/.test(c) && /"-c:v", "copy", "-af", "loudnorm/.test(c), "the whole cut is set to -14 LUFS, the picture copied, not encoded again");
-  has(/cut\.captions && \(hasVoice \|\| cut\.audio === "none"\) \? scene\.voiceover/.test(c) && /scene\.n === last && cut\.endCard/.test(c), "captions are the spoken line; the end card sits on the last scene");
+  has(/const line = scene\.voiceover/.test(c) && /cut\.captions && \(hasVoice \|\| cut\.audio === "none"\) \? line/.test(c) && /scene\.n === last && cut\.endCard/.test(c), "captions are the spoken line; the end card sits on the last scene");
   has(/talking \|\| cut\.audio === "original" \|\| cut\.audio === "none" \? null : pick\(scene\.n, "voice"\)/.test(c) && /const keepsOriginal = cut\.audio === "original" \|\| cut\.audio === "mix"/.test(c) && /!cut\.muted\.has\(scene\.n\)/.test(c), "the cut's audio choice is honoured: voice-over only, original sound only, or both — and muted scenes stay silent");
   const P2 = L.normalizeCut({ audio: "original", captions: false, endCard: "QuickStark.Ai", muted: [1, "2", -3, 1], junk: 1 });
   has(P2.audio === "original" && P2.captions === false && P2.endCard === "QuickStark.Ai" && P2.muted.join() === "1,2" && !("junk" in P2) && L.normalizeCut({ audio: "loud" }) === undefined, "cut settings are read strictly — anything unknown is dropped");
@@ -197,7 +197,7 @@ has(/upload/i.test(integrationsList.slice(integrationsList.indexOf('id: "storage
   const silent = L.normalizePlan({ cut: { audio: "none" }, scenes: [{ duration: 5, visual: "a", voiceover: "Hi.", motionPrompt: "x" }] }, "ugc_influencer", {});
   has(R.jobsFor(silent, {}).every((j) => j.kind === "clip") && E.renderCost(silent, {}) < E.renderCost({ ...silent, cut: undefined }, {}), "a silent video orders and charges no voice lines");
   const c = ["compose-local.ts", "cut-filters.ts", "cut-settings.ts"].map((f) => readFileSync(join(process.cwd(), "src/lib/video", f), "utf8")).join("\n");
-  has(/cut\.audio !== "none" && !cut\.muted\.has/.test(c) && /cut\.audio === "original" \|\| cut\.audio === "none" \? null : pick/.test(c) && /hasVoice \|\| cut\.audio === "none"\) \? scene\.voiceover/.test(c), "a silent cut has no voice and no clip sound — and keeps the script as captions");
+  has(/cut\.audio !== "none" && !cut\.muted\.has/.test(c) && /cut\.audio === "original" \|\| cut\.audio === "none" \? null : pick/.test(c) && /hasVoice \|\| cut\.audio === "none"\) \? line/.test(c), "a silent cut has no voice and no clip sound — and keeps the script as captions");
   has(Object.keys(SD.SOUND_COMMANDS).join() === "voiceover,original,mix,none" && SD.soundCommand(SD.SOUND_COMMANDS.none) === "none" && SD.soundCommand("mute it please") === null, "the Sound switch's four requests are fixed phrases, told apart from an edit");
   const ap = readFileSync(join(process.cwd(), "src/lib/video/apply-edit.ts"), "utf8");
   const ws2 = readFileSync(join(process.cwd(), "src/lib/video/workspace.ts"), "utf8");
@@ -516,6 +516,14 @@ console.log("\nuploads and stitching");
 const A = await import(join(dir, "assets.js"));
 const CS = await import(join(dir, "cut-settings.js"));
 const CF = await import(join(dir, "cut-filters.js"));
+{
+  /* UGC captions: a few words at a time, timed over the voice. */
+  const pieces = CF.captionChunks("I typed one prompt into QuickStark, and it built my whole app — login, payments, everything.", 4.5);
+  has(pieces.length >= 4 && pieces.every((p) => p.text.split(" ").length <= 4 && p.text.length <= 22 && p.text === p.text.trim()), "UGC captions come in short pieces of up to four words", JSON.stringify(pieces.map((p) => p.text)));
+  has(pieces[0].from === 0 && Math.abs(pieces[pieces.length - 1].to - 4.5) < 1e-9 && pieces.every((p, i) => i === 0 || Math.abs(p.from - pieces[i - 1].to) < 1e-9), "and cover the voice end to end, each on screen while it is said");
+  const f = CF.wordsFilter({ fontPath: "/f.ttf", dir: "/d", n: 1, chunks: [{ file: "/d/c0.txt", from: 0, to: 1.2 }], captionStyle: "ugc" }, 480, 832).join(",");
+  has(/enable='between\(t,0\.00,1\.20\)'/.test(f) && /borderw=/.test(f) && !/box=1/.test(f), "each piece is drawn only while it is said, white with a black edge, no box");
+}
 const T = await import(join(dir, "timeline.js"));
 const MF = await import(join(dir, "media-files.js"));
 const id1 = "11111111-1111-4111-8111-111111111111", id2 = "22222222-2222-4222-8222-222222222222", id3 = "33333333-3333-4333-8333-333333333333";
