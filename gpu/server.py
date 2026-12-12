@@ -58,6 +58,10 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Literal, Optional
 
+# Let PyTorch grow and reuse GPU memory in segments, so a fragmented GPU still
+# fits the next allocation. Set before torch touches CUDA.
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+
 import torch
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
@@ -182,6 +186,13 @@ def _load(name: str):
         vae = D.AutoencoderKLWan.from_pretrained(repo, subfolder="vae", torch_dtype=torch.float32)
         cls = D.WanPipeline if name == "wan" else D.WanImageToVideoPipeline
         pipe = cls.from_pretrained(repo, vae=vae, torch_dtype=bf16)
+        # A batch's videos are decoded one at a time, in tiles: decoding five
+        # at once in float32 was what ran the GPU out of memory at the end.
+        try:
+            pipe.vae.enable_slicing()
+            pipe.vae.enable_tiling()
+        except Exception:
+            pass
         pipe._qs_fast = _lightning(pipe, name)
         return pipe
     if name == "hunyuan":
