@@ -359,7 +359,13 @@ for (const pipeline of Object.values(PIPELINES)) {
 }
 
 /** The grid order on the studio's first screen: ten cards, then Photo → Video. */
-export const GRID: PipelineId[] = PIPELINE_IDS.filter((id) => id !== "photo_to_video");
+/* The types a new video can be: UGC and Cinematic. The other pipelines stay
+   defined so videos already made with them still open, play and render; they
+   are only no longer offered for a new one. */
+export const OFFERED: PipelineId[] = ["ugc_influencer", "cinematic_short"];
+export const isOffered = (value: unknown): value is PipelineId => isPipelineId(value) && OFFERED.includes(value);
+
+export const GRID: PipelineId[] = OFFERED;
 
 /** Each question's answer, falling back to the question's own default. */
 export function answersFor(pipeline: Pipeline, given: Record<string, string>): Record<string, string> {

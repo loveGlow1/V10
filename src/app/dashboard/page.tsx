@@ -54,7 +54,7 @@ import {
 } from "@/lib/builder/targets";
 import { ACCEPT, MAX_ATTACHMENTS } from "@/lib/project-attachments";
 import { ACCEPT_ATTRIBUTE as VIDEO_ACCEPT, MAX_UPLOADS as VIDEO_MAX_UPLOADS } from "@/lib/video/assets";
-import { PIPELINES, answersFor, isPipelineId, type PipelineId } from "@/lib/video/pipelines";
+import { PIPELINES, answersFor, isOffered, type PipelineId } from "@/lib/video/pipelines";
 import VideoTypeGrid from "./components/video/VideoTypeGrid";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -251,7 +251,7 @@ export default function DashboardPage() {
     setActiveCategory("video");
     pickedType.current = true;
     const type = url.searchParams.get("type");
-    if (isPipelineId(type)) pickVideoType(type);
+    if (isOffered(type)) pickVideoType(type);
     url.searchParams.delete("create");
     url.searchParams.delete("type");
     window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);

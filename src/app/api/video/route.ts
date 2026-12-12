@@ -9,7 +9,7 @@ import { NextResponse } from "next/server";
 
 import { createSupabaseServiceClient } from "@/lib/supabase-service";
 import { screenRequest } from "@/lib/safety/policy";
-import { PIPELINES, answersFor, isPipelineId } from "@/lib/video/pipelines";
+import { PIPELINES, answersFor, isOffered } from "@/lib/video/pipelines";
 import { VIDEO_INTENT } from "@/lib/video/workspace";
 
 import { videoSession } from "./shared";
@@ -34,7 +34,8 @@ export async function POST(request: Request) {
   if ("error" in session) return session.error;
 
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
-  if (!body || !isPipelineId(body.pipeline)) return NextResponse.json({ error: "Choose a video type." }, { status: 400 });
+  /* Only UGC and Cinematic can be started (pipelines.ts OFFERED). */
+  if (!body || !isOffered(body.pipeline)) return NextResponse.json({ error: "Choose UGC or Cinematic." }, { status: 400 });
   const pipeline = PIPELINES[body.pipeline];
   const brief = typeof body.brief === "string" ? body.brief.trim().slice(0, 8000) : "";
   if (!brief) return NextResponse.json({ error: "Describe the video you want." }, { status: 400 });
