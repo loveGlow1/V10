@@ -964,7 +964,19 @@ def heartbeat() -> None:
         report_address()
 
 
+def warm_voice() -> None:
+    """Loads the voice model (Kokoro, on the CPU) as the box starts, so the
+    first video's lines never wait for it — they all arrive at once."""
+    try:
+        for voice in ("af_heart", "bf_emma"):
+            speak("Ready.", voice, 1.0)
+        log.info("voice model warm")
+    except Exception as e:
+        log.warning("voice warm-up failed (%s); it loads on first use", e)
+
+
 load_jobs()
+threading.Thread(target=warm_voice, daemon=True).start()
 threading.Thread(target=tunnel, daemon=True).start()
 threading.Thread(target=heartbeat, daemon=True).start()
 threading.Thread(target=worker, daemon=True).start()
