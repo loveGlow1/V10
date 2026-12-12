@@ -646,11 +646,11 @@ export default function DashboardPage() {
                   aria-pressed={active}
                   aria-disabled={soon || undefined}
                   title={soon ? `${CATEGORY_LABEL[tab.id]} — coming soon` : undefined}
-                  /* The tab strip: equal rounded-top tabs in a row from the
-                     left, standing on the box — dark, the selected one a
-                     shade lighter with white type and icon. */
+                  /* The tab strip: equal rounded-top tabs filling the box's
+                     width, standing on it — dark, the selected one a shade
+                     lighter with white type and icon. */
                   aria-label={CATEGORY_LABEL[tab.id]}
-                  className={`qs-pill relative flex h-8 min-w-[48px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-[14px] font-normal tracking-tight transition-colors md:h-10 md:min-w-[128px] md:gap-2 md:rounded-b-none md:rounded-t-[12px] md:border-0 md:px-5 md:text-[15px] md:tracking-normal ${
+                  className={`qs-pill relative flex h-8 min-w-[48px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-[14px] font-normal tracking-tight transition-colors md:h-10 md:min-w-0 md:flex-1 md:gap-2 md:rounded-b-none md:rounded-t-[12px] md:border-0 md:px-5 md:text-[15px] md:tracking-normal ${
                     active
                       ? "border-line/[0.16] bg-layer/[0.05] text-ink md:bg-[#26262c] md:font-semibold md:text-white"
                       : "border-transparent bg-layer/[0.09] text-muted hover:bg-layer/[0.07] hover:text-soft md:bg-[#18181c] md:font-medium md:text-[#8a8a93] md:hover:bg-[#1f1f24] md:hover:text-[#b4b4bc]"
