@@ -64,7 +64,7 @@ another deployment; `GPU_TUNNEL=0` turns it off.
 
 ## Sleep when idle, wake on demand
 
-The box bills by the hour, so it stops itself after 30 minutes with no job
+The box bills by the hour, so it stops itself after 2 hours with no job
 and no call from the app (`GPU_IDLE_STOP_MINUTES` to change it, `0` to turn
 it off). The video board shows whether the GPU is awake; when it is asleep,
 **Generate video** wakes it and starts filming as soon as it answers (about

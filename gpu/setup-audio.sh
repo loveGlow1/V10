@@ -36,6 +36,8 @@ VIRTUAL_ENV="$APP/envs/latentsync" uv pip install -q $TORCH
 echo "mediapipe==0.10.21" > "$APP/envs/latentsync-overrides.txt"
 VIRTUAL_ENV="$APP/envs/latentsync" uv pip install -q -r "$APP/LatentSync/requirements.txt" --override "$APP/envs/latentsync-overrides.txt"
 (cd "$APP/LatentSync" && hf download ByteDance/LatentSync-1.6 whisper/tiny.pt latentsync_unet.pt --local-dir checkpoints >/dev/null)
+# The VAE LatentSync fetches on first use, ahead of time.
+hf download stabilityai/sd-vae-ft-mse >/dev/null
 df -h ~ | tail -1
 
 echo "== ACE-Step (music)"

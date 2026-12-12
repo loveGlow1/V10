@@ -30,7 +30,7 @@ Voice:
             Hindi. Runs on the CPU, so a voice line never waits behind a clip.
 
 Idle stop: with BREV_API_KEY in qs-gpu.env, the box stops itself through
-Brev after GPU_IDLE_STOP_MINUTES (default 30) with no job and no call from the
+Brev after GPU_IDLE_STOP_MINUTES (default 120) with no job and no call from the
 app, so the GPU is billed only while it is used. The app wakes it again
 (lib/gpu-engine.ts wakeGpu). /health does not count as use: a board polling
 it never keeps the box awake.
@@ -399,6 +399,15 @@ def ff(*args: str) -> None:
     subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *args], check=True, timeout=600)
 
 
+def sound_env() -> dict:
+    """The environment for the lip sync and music processes. Without the fast
+    downloader setting: their own Python has no hf_transfer, and with it on,
+    every model they fetch on first use fails to download."""
+    env = dict(os.environ)
+    env.pop("HF_HUB_ENABLE_HF_TRANSFER", None)
+    return env
+
+
 def render_lipsync(job: dict) -> Path:
     """The clip's mouth moved to its own voice line. Never "bounce": a line
     that runs longer than its clip loops the picture forward; a shorter one is
@@ -422,7 +431,7 @@ def render_lipsync(job: dict) -> Path:
              "--inference_ckpt_path", "checkpoints/latentsync_unet.pt",
              "--inference_steps", "20", "--guidance_scale", "1.5", "--enable_deepcache",
              "--video_path", str(t / "video.mp4"), "--audio_path", str(t / "audio.wav"), "--video_out_path", str(t / "out.mp4")],
-            cwd=LATENTSYNC, check=True, timeout=3600, capture_output=True, text=True,
+            cwd=LATENTSYNC, check=True, timeout=3600, capture_output=True, text=True, env=sound_env(),
         )
         # Re-encoded with the line at full quality, the way the app's cut expects it.
         ff("-i", str(t / "out.mp4"), "-i", str(t / "in.audio"), "-map", "0:v", "-map", "1:a", "-t", f"{length:.3f}",
@@ -436,7 +445,7 @@ def render_music(job: dict) -> Path:
         subprocess.run(
             [str(ENVS / "acestep" / "bin" / "python"), str(HOME / "music_runner.py"),
              "--prompt", job["prompt"], "--seconds", str(job["seconds"]), "--out", str(t)],
-            check=True, timeout=3600, capture_output=True, text=True,
+            check=True, timeout=3600, capture_output=True, text=True, env=sound_env(),
         )
         made = sorted((p for p in t.rglob("*") if p.suffix.lower() in (".wav", ".flac", ".mp3", ".ogg")), key=lambda p: p.stat().st_mtime)
         if not made:
@@ -846,7 +855,7 @@ def files(name: str):
 
 # ── Idle stop ─────────────────────────────────────────────────────────────
 
-IDLE_MINUTES = float(os.environ.get("GPU_IDLE_STOP_MINUTES", "30"))
+IDLE_MINUTES = float(os.environ.get("GPU_IDLE_STOP_MINUTES", "120"))
 BREV_API = os.environ.get("BREV_API_URL", "https://brevapi.us-west-2-prod.control-plane.brev.dev")
 LAST_USE = {"t": time.time()}
 
