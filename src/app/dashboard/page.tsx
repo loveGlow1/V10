@@ -162,7 +162,7 @@ const PLACEHOLDER: Record<Category, string> = {
   website: "Build a landing page for my bakery…",
   web_app: "Build a booking app where customers log in…",
   fliers: "Design a flyer for a summer sale, 30% off…",
-  video: "Create a 30-second promo video for…",
+  video: "Describe your UGC video — the product, who it's for, the vibe…",
 };
 
 /* Every category has a tab: the mapped type is exhaustive over Category, so a
@@ -234,7 +234,7 @@ export default function DashboardPage() {
   }, []);
 
   /* With one video type there is nothing to choose: the Video tab starts on
-     it, with its template in the box. */
+     it, with an empty box to describe the video in. */
   useEffect(() => {
     if (activeCategory === "video" && !videoPipeline && OFFERED.length === 1) pickVideoType(OFFERED[0]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -364,20 +364,10 @@ export default function DashboardPage() {
     setVideoPipeline(id);
     if (!id) return;
     pickedType.current = true;
+    /* No template is put in the box: the person describes the video in their
+       own words. A template left there from before is cleared. */
     const templates = Object.values(PIPELINES).map((entry) => entry.template);
-    const current = transcript.trim();
-    if (current && !templates.includes(current)) return;
-    const template = PIPELINES[id].template;
-    setTranscript(template);
-    requestAnimationFrame(() => {
-      const box = composerRef.current;
-      if (!box) return;
-      box.focus();
-      const start = template.indexOf("[");
-      const end = start >= 0 ? template.indexOf("]", start) + 1 : 0;
-      if (start >= 0 && end > start) box.setSelectionRange(start, end);
-      box.scrollTop = 0;
-    });
+    if (templates.includes(transcript.trim())) setTranscript("");
   }
 
   function addFiles(list: FileList) {
