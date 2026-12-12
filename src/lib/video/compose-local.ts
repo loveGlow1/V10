@@ -306,9 +306,11 @@ async function cutScenes(ctx: Cutting, scenes: ProductionPlan["scenes"], name: s
          otherwise the spoken line is the caption and the scene's own words,
          or the end card, sit opposite it. A silent cut keeps the script as
          captions: muted is how most people watch. */
-      const titleCard = isTitleCard(scene) && Boolean(scene.onScreenText?.trim());
+      /* All of it only with captions on (off unless asked for): otherwise the
+         picture carries no words — a brand mark that was set still shows. */
+      const titleCard = cut.captions && isTitleCard(scene) && Boolean(scene.onScreenText?.trim());
       const spoken = cut.captions && (hasVoice || cut.audio === "none") ? scene.voiceover.replace(/^[A-Z][A-Za-z .'-]{0,24}:\s*/, "").trim() : "";
-      const headlineText = scene.n === last && cut.endCard ? cut.endCard : !titleCard && scene.onScreenText?.trim() && scene.onScreenText.trim() !== spoken ? scene.onScreenText.trim() : "";
+      const headlineText = !cut.captions ? "" : scene.n === last && cut.endCard ? cut.endCard : !titleCard && scene.onScreenText?.trim() && scene.onScreenText.trim() !== spoken ? scene.onScreenText.trim() : "";
       const texts: Record<string, string> = {};
       if (titleCard) texts.title = wrap(scene.onScreenText, width, true);
       if (headlineText) texts.headline = wrap(headlineText, width, false);

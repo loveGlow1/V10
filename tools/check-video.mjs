@@ -118,7 +118,7 @@ const boardShow = boardSrc.slice(boardSrc.indexOf("function show(k)"), boardSrc.
 const boardTile = boardSrc.slice(boardSrc.indexOf("function tileHtml(s)"), boardSrc.indexOf("function paintTiles"));
 has(!/s\.visual/.test(boardShow + boardTile) && /Scene '\+s\.n/.test(boardTile) && /s\.voiceover\|\|s\.onScreenText/.test(boardTile), "a scene still filming shows which scene and its line — never the engine prompt");
 has(/This video couldn\\\\u2019t be generated just now/.test(boardSrc) && /You haven\\\\u2019t been charged for the scenes/.test(boardSrc), "a video that could not be made says so plainly, once, and that nothing was charged for it");
-has(!/could not be made/.test(boardSrc) && /\$\('cap'\)\.hidden=!\(clip&&s\.voiceover\)/.test(boardSrc), "no red per-scene alarms, and no caption laid over the waiting card");
+has(!/could not be made/.test(boardSrc) && /\$\('ost'\)\.textContent='';\$\('cap'\)\.hidden=true;/.test(boardSrc), "no red per-scene alarms, and no words laid over any clip in the preview");
 const studioSrc = readFileSync(join(process.cwd(), "src/app/dashboard/video/[id]/page.tsx"), "utf8");
 /* The Video Studio page is gone by design: a video lives in its project's
    workspace (AI chat + live preview). Its old checks stand down; this one

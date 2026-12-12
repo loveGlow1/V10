@@ -351,8 +351,8 @@ h2{margin:6px 0 10px;font-size:13px;color:var(--mute);font-weight:600;letter-spa
   function show(k){
     i=k;var s=scenes[k];if(!s)return;
     var clip=media(s.n,'avatar')||media(s.n,'video'),v=$('clip');
-    $('ost').textContent=clip?(s.onScreenText||''):'';
-    $('cap').hidden=!(clip&&s.voiceover);$('cap').textContent=s.voiceover||'';
+    /* No words over the picture: the clip plays clean, with its voice. */
+    $('ost').textContent='';$('cap').hidden=true;
     if(clip){if(v.getAttribute('src')!==clip)v.src=clip;v.currentTime=0;if(playing)v.play().catch(function(){})}else{v.removeAttribute('src');v.load()}
     var a=$('voice'),vo=media(s.n,'voice');if(vo){if(a.getAttribute('src')!==vo)a.src=vo;a.currentTime=0;if(playing)a.play().catch(function(){})}else{a.pause();a.removeAttribute('src')}
   }

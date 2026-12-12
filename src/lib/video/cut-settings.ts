@@ -169,7 +169,9 @@ export function resolveCut(plan: Pick<ProductionPlan, "scenes" | "cut" | "aspect
     duck: cut.duck ?? true,
     loudness: cut.loudness ?? true,
     music: { source: cut.music?.source ?? (wantsMusic ? "generate" : "none"), assetId: cut.music?.assetId, start: cut.music?.start ?? 0 },
-    captions: cut.captions ?? true,
+    /* No words over the picture unless asked for: the footage stands on its
+       own (captions and on-screen words are both this switch). */
+    captions: cut.captions ?? false,
     captionPosition: cut.captionPosition ?? "bottom",
     captionSize: cut.captionSize ?? "medium",
     captionStyle: cut.captionStyle ?? "box",
