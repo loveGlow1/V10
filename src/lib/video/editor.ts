@@ -468,7 +468,7 @@ What you can do, cheapest first:
    - fadeIn / fadeOut: true/false for the start and end of the whole video.
    - originalVolume, voiceVolume, musicVolume: 0 to 2 (1 is normal); duck: music dips under the voice; loudness: one level for the whole video.
    - music: {"source": "generate" | "none"} (an uploaded file is chosen in the studio).
-   - captionPosition "bottom"|"middle"|"top", captionSize "small"|"medium"|"large", captionStyle "box"|"outline"|"highlight".
+   - captionPosition "bottom"|"middle"|"top", captionSize "small"|"medium"|"large", captionStyle "ugc"|"box"|"outline"|"highlight" ("ugc": a few words at a time, following the voice).
    - stillMotion for pictures: "zoom-in" | "zoom-out" | "pan" | "none".
    - brandMark: {"text":"QuickStark.Ai","position":"top-left" | "bottom-left" | "top-right" | "bottom-right","when":"start" | "all" | "end"} — the brand's name drawn by the cut itself: ALWAYS pure white, small, in that one corner, identical wherever it shows. null removes it. Free, nothing re-filmed.
      Whenever the person talks about the brand name or logo on screen — its colour, where it sits, how often it shows — use brandMark (white is the only colour; "left" = top-left unless they say bottom). Then make sure it appears ONLY there: clear the brand from every scene's onScreenText and from endCard if it is repeated there, and never put it in a clip prompt. If a clip itself shows the name in another colour (the video model drew it), refilm only that scene with the name and any lettering taken out of its prompt.

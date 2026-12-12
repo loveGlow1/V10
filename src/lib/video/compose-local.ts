@@ -35,7 +35,7 @@ import { type ProductionPlan, type Scene } from "./plan";
 import { exportPath, exportsFor, type ExportKind } from "./exports";
 import { announceFinal } from "./announce";
 import { encoderFor, frameSize, resolveCut, type ResolvedCut } from "./cut-settings";
-import { finishArgs, joinArgs, musicMixArgs, sceneAudioFilter, sceneEncodeArgs, sceneVideoFilter, stillVideoFilter, type Words } from "./cut-filters";
+import { captionChunks, finishArgs, joinArgs, musicMixArgs, sceneAudioFilter, sceneEncodeArgs, sceneVideoFilter, stillVideoFilter, type Words } from "./cut-filters";
 import { downloadTo, inspect, runFfmpeg } from "./media-files";
 import { signedUrl } from "./production";
 import { chargeCredits } from "@/lib/credits-server";
@@ -306,18 +306,33 @@ async function cutScenes(ctx: Cutting, scenes: ProductionPlan["scenes"], name: s
          otherwise the spoken line is the caption and the scene's own words,
          or the end card, sit opposite it. A silent cut keeps the script as
          captions: muted is how most people watch. */
-      const titleCard = isTitleCard(scene) && Boolean(scene.onScreenText?.trim());
-      const spoken = cut.captions && (hasVoice || cut.audio === "none") ? scene.voiceover.replace(/^[A-Z][A-Za-z .'-]{0,24}:\s*/, "").trim() : "";
-      const headlineText = scene.n === last && cut.endCard ? cut.endCard : !titleCard && scene.onScreenText?.trim() && scene.onScreenText.trim() !== spoken ? scene.onScreenText.trim() : "";
+      /* All of it only with captions on (off unless asked for): otherwise the
+         picture carries no words — a brand mark that was set still shows. */
+      const titleCard = cut.captions && isTitleCard(scene) && Boolean(scene.onScreenText?.trim());
+      const line = scene.voiceover.replace(/^[A-Z][A-Za-z .'-]{0,24}:\s*/, "").trim();
+      const spoken = cut.captions && (hasVoice || cut.audio === "none") ? line : "";
+      /* With no captions setting made, the UGC look: the voice-over in short
+         pieces on the scenes where nobody is seen saying it (no lip sync). A
+         lip-synced scene shows the person talking and carries no words. */
+      const ugc = (cut.captions || cut.captionsAuto) && cut.captionStyle === "ugc" && !talking && hasVoice && voiceSeconds > 0 && line;
+      const headlineText = !cut.captions ? "" : scene.n === last && cut.endCard ? cut.endCard : !titleCard && scene.onScreenText?.trim() && scene.onScreenText.trim() !== spoken ? scene.onScreenText.trim() : "";
       const texts: Record<string, string> = {};
       if (titleCard) texts.title = wrap(scene.onScreenText, width, true);
       if (headlineText) texts.headline = wrap(headlineText, width, false);
-      if (spoken) texts.caption = wrap(spoken, width, false);
+      if (spoken && !ugc) texts.caption = wrap(spoken, width, false);
+      const chunks: { file: string; from: number; to: number }[] = [];
+      if (ugc) {
+        for (const [i, piece] of captionChunks(line, voiceSeconds).entries()) {
+          const file = join(dir, `chunk-${scene.n}-${i}.txt`);
+          await writeFile(file, piece.text);
+          chunks.push({ file, from: piece.from, to: piece.to });
+        }
+      }
       const mark = cut.brandMark;
       if (mark && (mark.when === "all" || (mark.when === "start" && scene.n === first) || (mark.when === "end" && scene.n === last))) texts.brand = mark.text;
       for (const [kind, value] of Object.entries(texts)) await writeFile(join(dir, `${kind}-${scene.n}.txt`), value);
       const words: Words | null = fontPath
-        ? { fontPath, dir, n: scene.n, title: texts.title, headline: texts.headline, caption: texts.caption, captionPosition: cut.captionPosition, captionSize: cut.captionSize, captionStyle: cut.captionStyle, brand: texts.brand, brandPosition: mark?.position }
+        ? { fontPath, dir, n: scene.n, title: texts.title, headline: texts.headline, caption: texts.caption, chunks: chunks.length ? chunks : null, captionPosition: cut.captionPosition, captionSize: cut.captionSize, captionStyle: cut.captionStyle, brand: texts.brand, brandPosition: mark?.position }
         : null;
       const edges = { dip: cut.transition === "dip", fadeIn: cut.fadeIn && scene.n === first, fadeOut: cut.fadeOut && scene.n === last };
 

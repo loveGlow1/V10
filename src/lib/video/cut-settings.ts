@@ -29,7 +29,7 @@ export const AUDIO_MODES = ["voiceover", "original", "mix", "none"] as const;
 export const MUSIC_SOURCES = ["generate", "upload", "none"] as const;
 export const CAPTION_POSITIONS = ["bottom", "middle", "top"] as const;
 export const CAPTION_SIZES = ["small", "medium", "large"] as const;
-export const CAPTION_STYLES = ["box", "outline", "highlight"] as const;
+export const CAPTION_STYLES = ["ugc", "box", "outline", "highlight"] as const;
 export const STILL_MOTIONS = ["zoom-in", "zoom-out", "pan", "none"] as const;
 
 export type Resolution = (typeof RESOLUTIONS)[number];
@@ -92,6 +92,8 @@ export type ResolvedCut = {
   loudness: boolean;
   music: { source: MusicSource; assetId?: string; start: number };
   captions: boolean;
+  /** No captions setting was made: UGC captions go on the scenes nobody is seen saying (no lip sync). */
+  captionsAuto: boolean;
   captionPosition: CaptionPosition;
   captionSize: CaptionSize;
   captionStyle: CaptionStyle;
@@ -169,10 +171,15 @@ export function resolveCut(plan: Pick<ProductionPlan, "scenes" | "cut" | "aspect
     duck: cut.duck ?? true,
     loudness: cut.loudness ?? true,
     music: { source: cut.music?.source ?? (wantsMusic ? "generate" : "none"), assetId: cut.music?.assetId, start: cut.music?.start ?? 0 },
-    captions: cut.captions ?? true,
+    /* No words over the picture unless asked for: the footage stands on its
+       own (captions and on-screen words are both this switch). */
+    captions: cut.captions ?? false,
+    captionsAuto: cut.captions === undefined,
     captionPosition: cut.captionPosition ?? "bottom",
     captionSize: cut.captionSize ?? "medium",
-    captionStyle: cut.captionStyle ?? "box",
+    /* The UGC look: a few words at a time, bold white with a black edge,
+       in the lower middle, following the voice. */
+    captionStyle: cut.captionStyle ?? "ugc",
     stillMotion: cut.stillMotion ?? "zoom-in",
     endCard: cut.endCard,
     brandMark: cut.brandMark,
