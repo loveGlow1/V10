@@ -476,10 +476,10 @@ has(/settleRunwareLineJob\b/.test(readFileSync(join(root, "src/lib/video/state.t
 const gpuEnv = { GPU_ENGINE_URL: "https://gpu.example", GPU_ENGINE_TOKEN: "t" };
 const withGpu = { ...every, ...gpuEnv };
 has(C.routeClip(ugcScene, withGpu)[0] === "wan", "credit tier: the GPU box's Wan 2.2 first — paid by the hour");
-has(C.routeClip({ ...ugcScene, tier: "economy" }, withGpu)[0] === "ltx", "economy: LTX-Video first on the GPU box");
+has(C.routeClip({ ...ugcScene, tier: "economy" }, { ...withGpu, GPU_ENABLE_LTX: "1" })[0] === "ltx" && !C.routeClip({ ...ugcScene, tier: "economy" }, withGpu).includes("ltx"), "LTX-Video is used only when GPU_ENABLE_LTX=1 (economy then puts it first)");
 has(C.routeClip({ ...ugcScene, tier: "best" }, withGpu).slice(0, 2).join() === "seedance,wan", "best: Seedance 2.0, then Wan 2.2");
 has(!C.routeClip({ ...ugcScene, fromFrame: true }, withGpu).includes("hunyuan"), "HunyuanVideo is never asked to start from a frame");
-has(C.routeClip(ugcScene, gpuEnv).length === 3, "the GPU box alone can make a vertical scene from text");
+has(C.routeClip(ugcScene, gpuEnv).join() === "wan,hunyuan", "the GPU box alone makes a vertical scene from text on Wan, then HunyuanVideo");
 has(C.routeClip(ugcScene, { GPU_ENGINE_URL: "http://gpu.example", GPU_ENGINE_TOKEN: "t" }).length === 0, "an http (not https) GPU address is never used");
 has(C.parseProvider(C.providerOf("wan", "0123456789abcdef0123456789abcdef"))?.engine === "wan", "a GPU clip's row reads back as its engine");
 has(C.parseProvider("gpu:wan:../x") === null, "and nothing else does");
