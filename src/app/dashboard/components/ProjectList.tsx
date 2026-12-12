@@ -406,7 +406,7 @@ export default function ProjectList() {
           return (
             <button
               key={video.id}
-              onClick={() => router.push(video.project_id ? `/dashboard/project/${video.project_id}` : `/dashboard/video/${video.id}/edit`)}
+              onClick={() => router.push(video.project_id ? `/dashboard/project/${video.project_id}` : "/dashboard")}
               className="flex w-full min-w-0 items-center gap-5 px-2 py-5 text-left transition-colors hover:bg-layer/[0.03] md:gap-4 md:rounded-2xl md:px-3 md:py-3"
             >
               {/* The type's own picture, the same one its card shows. */}

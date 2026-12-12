@@ -251,7 +251,7 @@ h2{margin:6px 0 10px;font-size:13px;color:var(--mute);font-weight:600;letter-spa
 .exports{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:12px 0 0}.exports:empty{display:none}.exports a{display:inline-flex;align-items:center;height:36px;padding:0 14px;border-radius:999px;border:1px solid #3f3f46;color:#e4e4e7;font-size:13px;text-decoration:none}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body><div class="wrap">
-<p class="eyebrow">Video</p><h1 id="title">${escape(input.title || "Your video")}</h1>${input.videoId ? `<p class="studio"><a href="${escape(`${input.origin}/dashboard/video/${input.videoId}/edit`)}" target="_blank" rel="noopener" onclick="if(window.parent!==window){window.parent.postMessage({source:'quickstark-preview',state:'open-editor',detail:{path:'/dashboard/video/${escape(input.videoId)}/edit'}},'*');return false;}">Open the editor — clips, timeline, music, voice →</a></p>` : ""}
+<p class="eyebrow">Video</p><h1 id="title">${escape(input.title || "Your video")}</h1>
 <div class="status"><span class="pill" id="pill"><span class="lamp"></span><span id="status">Loading…</span></span><span class="pct" id="pct" hidden></span><span class="clock" id="clock" hidden></span><span class="gpu" id="gpu" hidden><span class="lamp"></span><span id="gputext"></span><button id="wake" hidden>Wake</button></span></div>
 <div class="meter" id="meter" hidden><i id="meteri"></i></div>
 <div class="steps" id="steps"></div>

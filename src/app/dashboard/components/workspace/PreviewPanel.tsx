@@ -16,7 +16,6 @@ import {
   CreditCard,
   Database,
   Download,
-  Scissors,
   ExternalLink,
   AlertTriangle,
   Loader2,
@@ -648,16 +647,6 @@ export default function PreviewPanel({
       const data = event.data as { source?: string; state?: string; detail?: { sound?: unknown; generate?: unknown; wake?: unknown } } | null;
       if (!data || data.source !== "quickstark-preview") return;
       if (event.source !== frameRef.current?.contentWindow) return;
-      /* The board's "Open the editor": the preview is sandboxed, so a tab it
-         opened itself would be sandboxed too — no sign-in, and the editor
-         could not load the video. The workspace opens it instead, in this
-         tab: a new tab opened from a message is not a tap, and a phone's
-         browser blocks it as a pop-up — the link did nothing on mobile. */
-      if (data.state === "open-editor") {
-        const path = (data.detail as { path?: unknown } | undefined)?.path;
-        if (typeof path === "string" && /^\/dashboard\/video\/[0-9a-f-]{36}\/edit$/i.test(path)) router.push(path);
-        return;
-      }
       if (data.state !== "ask") return;
       /* The board's Wake GPU: starts the self-hosted GPU box, which sleeps when idle. */
       if (data.detail?.wake === true) {
@@ -2313,19 +2302,6 @@ export default function PreviewPanel({
             <RotateCw className="h-4 w-4" />
           </button>
 
-
-          {/* A video's editor — clips, timeline, music, voice — never hidden
-              behind the preview: named in full at every width. */}
-          {project?.intent === "video" && videoId ? (
-            <a
-              href={`/dashboard/video/${videoId}/edit`}
-              title="Open the video editor — media, timeline, text, transitions, filters, music and voice"
-              className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/[0.10] px-3 text-[13px] font-medium text-accent transition-colors hover:bg-accent/[0.16]"
-            >
-              <Scissors className="h-4 w-4 shrink-0" />
-              Editor
-            </a>
-          ) : null}
 
           <button
             onClick={() => {

@@ -124,7 +124,11 @@ const studioSrc = readFileSync(join(process.cwd(), "src/app/dashboard/video/[id]
    workspace (AI chat + live preview). Its old checks stand down; this one
    holds the redirect in place. */
 const STUDIO_GONE = /redirect\(/.test(studioSrc) && !/DirectorChat/.test(studioSrc);
-has(STUDIO_GONE && /\/dashboard\/project\/\$\{data\.project_id\}/.test(studioSrc) && /pipeline === "clip_edit" && !data\.current_version/.test(studioSrc), "an old Video Studio link opens the video's workspace (Edit my clips: the editor)");
+/* The video editor is gone too: a video is changed only by asking the AI in
+   its workspace. Checks that read the editor's files stand down. */
+const readGone = (path) => (existsSync(path) ? readFileSync(path, "utf8") : "");
+const EDITOR_GONE = !existsSync(join(process.cwd(), "src/app/dashboard/components/video/VideoEditor.tsx"));
+has(STUDIO_GONE && /\/dashboard\/project\/\$\{data\.project_id\}/.test(studioSrc) && /: "\/dashboard"\)/.test(studioSrc) && !/\/edit`/.test(studioSrc), "an old Video Studio or editor link opens the video's workspace (or Home)");
 STUDIO_GONE || has(/failureSummary\(failed\)/.test(studioSrc) && !/title=\{failure\}/.test(studioSrc) && !/\{r\.error\}|\$\{r\.error\}/.test(studioSrc), "the studio never shows an engine's own error (keys, providers) to the person");
 const integrationsSrc = readFileSync(join(process.cwd(), "src/app/dashboard/components/workspace/Integrations.tsx"), "utf8");
 const integrationsList = readFileSync(join(process.cwd(), "src/app/dashboard/integrations.ts"), "utf8");
@@ -739,8 +743,8 @@ const fxSql = readFileSync(join(root, "supabase/migrations/20261115120000_free_o
 has(/claim_free_export/.test(fx) && /pg_advisory_xact_lock/.test(fxSql) && !/references public\.video_projects/.test(fxSql) && /grant execute on function public\.claim_free_export\(uuid, uuid, int\) to service_role/.test(fxSql), "a free export is claimed atomically, kept when the video is deleted, and only the server can claim one");
 has(/ownExportCharge/.test(readFileSync(join(root, "src/lib/video/compose-local.ts"), "utf8")) && /ownExportCharge/.test(readFileSync(join(root, "src/app/api/video/[id]/render/fal/route.ts"), "utf8")), "both cut paths use the free export or the own-clips price");
 has(/exportIsFree/.test(readFileSync(join(root, "src/lib/video/start-render.ts"), "utf8")) && /exportIsFree/.test(readFileSync(join(root, "src/lib/video/apply-edit.ts"), "utf8")) && /freeExports:/.test(readFileSync(join(root, "src/lib/video/state.ts"), "utf8")), "a free export is never refused for want of credits, and the button shows it");
-const vex = readFileSync(join(root, "src/app/dashboard/components/video/VideoEditor.tsx"), "utf8");
-has(/autoStitched\.current = true/.test(vex) && /seenAssets/.test(vex) && /free exports left/.test(vex), "own clips go onto the timeline by themselves, new uploads land on the end, and the free exports left are shown");
+const vex = readGone(join(root, "src/app/dashboard/components/video/VideoEditor.tsx"));
+EDITOR_GONE || has(/autoStitched\.current = true/.test(vex) && /seenAssets/.test(vex) && /free exports left/.test(vex), "own clips go onto the timeline by themselves, new uploads land on the end, and the free exports left are shown");
 STUDIO_GONE || has(/pipeline === "clip_edit" && !data\.latest\) router\.replace/.test(readFileSync(join(root, "src/app/dashboard/video/[id]/page.tsx"), "utf8")), "Edit my clips opens straight in the editor");
 has(PR.reviewCredits(1) === 0.5 && PR.reviewCredits(2.5) === 1.25 && PR.creditsLabel(0.5) === "0.5 credits" && PR.creditsLabel(1) === "1 credit", "an AI look-over is charged at the agent's rate");
 has(E.renderCost(stitched, {}) === E.cutCost(stitched, {}) && E.cutCost(stitched, {}) === 0.5, "a stitch of uploads alone pays only the low own-clips export");
@@ -752,7 +756,7 @@ const srx = readFileSync(join(root, "src/lib/video/start-render.ts"), "utf8");
 has(/jobCost\(jobs\) \+ cutCost\(plan\)/.test(srx) && /return shortOf\(cutCost\(plan\)\)/.test(srx), "re-renders and edits with nothing to film still check the cut can be paid for");
 has(/STITCH_COST > 0 &&/.test(readFileSync(join(root, "src/lib/video/plan-video.ts"), "utf8")), "laying out clips is charged only if it is priced again");
 has(/price > 0 && balance/.test(readFileSync(join(root, "src/app/api/video/[id]/assets/upload-url/route.ts"), "utf8")) && /<= 0\) return;/.test(readFileSync(join(root, "src/lib/video/prepare-asset.ts"), "utf8")), "a free upload is never refused or charged");
-const videoUi = ["src/app/dashboard/components/video/VideoSettings.tsx", "src/app/dashboard/components/video/VideoEditor.tsx", "src/app/dashboard/video/[id]/page.tsx", "src/app/api/video/[id]/assist/route.ts"].map((f) => readFileSync(join(root, f), "utf8")).join("\n");
+const videoUi = ["src/app/dashboard/video/[id]/page.tsx", "src/app/api/video/[id]/assist/route.ts"].map((f) => readFileSync(join(root, f), "utf8")).join("\n");
 /* Saving a timeline really is free now (apply-edit.ts saveOnly): only that may say so. */
 has(!/for free|is free\b|— free|\. Free\./.test(videoUi.replace(/[Ss]aving (your own edits )?is free/g, "").replace(/(trimming|arranging)( your clips)? is (always )?free/g, "")) && !/Free\.'|free, and nothing/.test(readFileSync(join(root, "src/lib/video/workspace.ts"), "utf8")), "nothing in the studio says an edit is free");
 
@@ -827,22 +831,22 @@ has(colored.scenes[0].color === "mono" && colored.scenes[1].color === undefined,
 has(ET.segmentsFor(colored, [], [])[0].color === "mono", "the preview knows a clip's own filter");
 has(Object.keys(CS.COLOR_CSS).sort().join() === [...CS.COLORS].sort().join(), "every filter has a preview look");
 has(/color: scene\.color \?\? cut\.color/.test(readFileSync(join(root, "src/lib/video/compose-local.ts"), "utf8")), "the export applies a clip's own filter over the video's");
-const ed = readFileSync(join(root, "src/app/dashboard/components/video/VideoEditor.tsx"), "utf8");
-const lib = readFileSync(join(root, "src/app/dashboard/components/video/EditorLibrary.tsx"), "utf8");
-has(["Media", "Scenes", "Text", "Transitions", "Filters", "Cast", "Settings"].every((t) => lib.includes(`label: "${t}"`)), "the library has Media, Scenes, Text, Transitions, Filters, Cast and Settings");
-has(/lg:grid-cols-\[360px_minmax\(0,1fr\)_340px\]/.test(ed) && /lg:col-span-3/.test(ed), "library, preview and inspector side by side, the timeline full width under them");
-has(/ASSET_DRAG/.test(ed) && /onDropAsset/.test(ed) && /Magnet/.test(ed) && /Diamond/.test(ed) && /\{header\("music"/.test(ed), "the timeline takes media dragged in, snaps, marks transitions, and has track headers");
-has(/!locked\.has\("video"\)\) splitHere\(\)/.test(ed), "a locked track is safe from the keyboard too");
-const mp = readFileSync(join(root, "src/app/dashboard/components/video/MediaPanel.tsx"), "utf8");
-has(/\["made", "Made here"\]/.test(mp) && /setData\(ASSET_DRAG/.test(mp), "media by kind (with what was made here), each tile dragged onto the timeline");
+const ed = readGone(join(root, "src/app/dashboard/components/video/VideoEditor.tsx"));
+const lib = readGone(join(root, "src/app/dashboard/components/video/EditorLibrary.tsx"));
+EDITOR_GONE || has(["Media", "Scenes", "Text", "Transitions", "Filters", "Cast", "Settings"].every((t) => lib.includes(`label: "${t}"`)), "the library has Media, Scenes, Text, Transitions, Filters, Cast and Settings");
+EDITOR_GONE || has(/lg:grid-cols-\[360px_minmax\(0,1fr\)_340px\]/.test(ed) && /lg:col-span-3/.test(ed), "library, preview and inspector side by side, the timeline full width under them");
+EDITOR_GONE || has(/ASSET_DRAG/.test(ed) && /onDropAsset/.test(ed) && /Magnet/.test(ed) && /Diamond/.test(ed) && /\{header\("music"/.test(ed), "the timeline takes media dragged in, snaps, marks transitions, and has track headers");
+EDITOR_GONE || has(/!locked\.has\("video"\)\) splitHere\(\)/.test(ed), "a locked track is safe from the keyboard too");
+const mp = readGone(join(root, "src/app/dashboard/components/video/MediaPanel.tsx"));
+EDITOR_GONE || has(/\["made", "Made here"\]/.test(mp) && /setData\(ASSET_DRAG/.test(mp), "media by kind (with what was made here), each tile dragged onto the timeline");
 
 console.log("\nfinding videos");
 const side = readFileSync(join(root, "src/app/dashboard/components/Sidebar.tsx"), "utf8");
 has(/router\.push\("\/dashboard\/video"\)/.test(side) && /<span className="text-sm font-medium">Videos<\/span>/.test(side), "Videos has its own place in the sidebar");
 const vp = readFileSync(join(root, "src/app/dashboard/video/page.tsx"), "utf8");
-has(/\/dashboard\/video\/\$\{row\.id\}\/edit/.test(vp) && /create=video/.test(vp) && /type=full_movie/.test(vp), "the Videos page opens any video's editor and starts a new video or a full movie");
+EDITOR_GONE || has(/\/dashboard\/video\/\$\{row\.id\}\/edit/.test(vp) && /create=video/.test(vp) && /type=full_movie/.test(vp), "the Videos page opens any video's editor and starts a new video or a full movie");
 const pp = readFileSync(join(root, "src/app/dashboard/components/workspace/PreviewPanel.tsx"), "utf8");
-has(/project\?\.intent === "video" && videoId/.test(pp) && /\/dashboard\/video\/\$\{videoId\}\/edit/.test(pp), "a video's workspace has an Editor button in its toolbar");
+EDITOR_GONE || has(/project\?\.intent === "video" && videoId/.test(pp) && /\/dashboard\/video\/\$\{videoId\}\/edit/.test(pp), "a video's workspace has an Editor button in its toolbar");
 has(/searchParams\.get\("create"\) !== "video"/.test(readFileSync(join(root, "src/app/dashboard/page.tsx"), "utf8")), "Home opens on the Video tab when asked");
 
 console.log("\nthe AI editor can do anything the manual editor can");
@@ -912,12 +916,12 @@ const ctxChatSrc = readFileSync(join(root, "src/app/dashboard/components/workspa
 has(/if \(project\.intent === "video"\) \{\s*await attachToVideo\(files\)/.test(ctxChatSrc) && /uploadStudioFile\(videoId, file\)/.test(ctxChatSrc) && /project\?\.intent === "video" \? VIDEO_ACCEPT : ACCEPT/.test(ctxChatSrc), "a file attached in the workspace chat of a video goes into the video's media, and its @name into the message");
 
 console.log("\nthumbnails for every scene");
-const vePosters = readFileSync(join(root, "src/app/dashboard/components/video/useClipPosters.ts"), "utf8");
-const veSrc2 = readFileSync(join(root, "src/app/dashboard/components/video/VideoEditor.tsx"), "utf8");
+const vePosters = readGone(join(root, "src/app/dashboard/components/video/useClipPosters.ts"));
+const veSrc2 = readGone(join(root, "src/app/dashboard/components/video/VideoEditor.tsx"));
 const fsLib = readFileSync(join(root, "src/lib/video/filmstrip.ts"), "utf8");
 const fsRoute = readFileSync(join(root, "src/app/api/video/[id]/strip/route.ts"), "utf8");
-has(!/crossOrigin|toDataURL|document\.createElement\("video"\)/.test(vePosters) && /\/api\/video\/\$\{videoId\}\/strip\?/.test(vePosters), "stills and filmstrips are made on the server, not in the browser (an iPhone loads no video it is not playing)");
-has(/stripUrl\(id, s\.mediaUrl, \{ count: 1/.test(veSrc2) && /placeholderStyle\(`\$\{scene\?\.shot/.test(veSrc2) && /placeholderStyle\(`\$\{scene\.shot\}\$\{scene\.visual\}`\)/.test(veSrc2), "the filmstrip and the scene list show it; a scene still to be made gets its own colour, not stripes");
+EDITOR_GONE || has(!/crossOrigin|toDataURL|document\.createElement\("video"\)/.test(vePosters) && /\/api\/video\/\$\{videoId\}\/strip\?/.test(vePosters), "stills and filmstrips are made on the server, not in the browser (an iPhone loads no video it is not playing)");
+EDITOR_GONE || has(/stripUrl\(id, s\.mediaUrl, \{ count: 1/.test(veSrc2) && /placeholderStyle\(`\$\{scene\?\.shot/.test(veSrc2) && /placeholderStyle\(`\$\{scene\.shot\}\$\{scene\.visual\}`\)/.test(veSrc2), "the filmstrip and the scene list show it; a scene still to be made gets its own colour, not stripes");
 has(/startsWith\(`\$\{video\.user_id\}\/\$\{id\}\/`\)/.test(fsRoute) && /\.eq\("output_path", plain\)/.test(fsRoute) && /from\("video_projects"\)/.test(fsRoute), "a strip is only made of the person's own video's clips");
 has(/download\(kept\)/.test(fsRoute) && /upload\(kept, bytes/.test(fsRoute) && /"\/api\/video\/\[id\]\/strip": \["\.\/node_modules\/ffmpeg-static\/ffmpeg"\]/.test(readFileSync(join(root, "next.config.mjs"), "utf8")), "a strip is made once and kept; the route carries ffmpeg");
 {
@@ -931,15 +935,15 @@ has(/download\(kept\)/.test(fsRoute) && /upload\(kept, bytes/.test(fsRoute) && /
 console.log("\nthe editor opens from the workspace and plays smoothly");
 const wsSrc = readFileSync(join(root, "src/lib/video/workspace.ts"), "utf8");
 const ppSrc = readFileSync(join(root, "src/app/dashboard/components/workspace/PreviewPanel.tsx"), "utf8");
-has(/state:'open-editor'/.test(wsSrc) && /data\.state === "open-editor"/.test(ppSrc) && /router\.push\(path\)/.test(ppSrc) && !/window\.open\(path/.test(ppSrc), "the board's Open the editor is opened by the workspace, signed in, in the same tab — a phone blocks a new tab opened from a message");
+EDITOR_GONE || has(/state:'open-editor'/.test(wsSrc) && /data\.state === "open-editor"/.test(ppSrc) && /router\.push\(path\)/.test(ppSrc) && !/window\.open\(path/.test(ppSrc), "the board's Open the editor is opened by the workspace, signed in, in the same tab — a phone blocks a new tab opened from a message");
 {
   const sheet = readFileSync(join(root, "src/app/dashboard/components/workspace/PreviewSheet.tsx"), "utf8");
-  has(/data\.state !== "open-editor"/.test(sheet) && /event\.source !== frameRef\.current\?\.contentWindow/.test(sheet) && /router\.push\(path\)/.test(sheet), "the phone's preview sheet opens the editor too — it was the one place the link did nothing");
+  EDITOR_GONE || has(/data\.state !== "open-editor"/.test(sheet) && /event\.source !== frameRef\.current\?\.contentWindow/.test(sheet) && /router\.push\(path\)/.test(sheet), "the phone's preview sheet opens the editor too — it was the one place the link did nothing");
 }
-const playSrc = readFileSync(join(root, "src/app/dashboard/components/video/VideoEditor.tsx"), "utf8");
-has(/if \(stalled\.current\) \{/.test(playSrc) && /v\.readyState >= 3 && !v\.seeking\) stalled\.current = false/.test(playSrc), "the clock waits while a clip loads and goes on as soon as it can play");
-has(/!video\.seeking && video\.readyState >= 1 && Math\.abs\(video\.currentTime - expected\) > \(playing \? 0\.75 : 0\.12\)/.test(playSrc), "a clip is not re-seeked while it is loading or catching up");
-has(/stripUrl\(videoId, segment\.mediaUrl, \{ count: 1, from: segment\.from, seconds: 0\.2, height: 720 \}\)/.test(playSrc) && /slotUrl\.current\[other\] === seg\.mediaUrl/.test(playSrc) && /ahead\.muted = true;/.test(playSrc) && !/className="hidden" aria-hidden/.test(playSrc), "a sharp still of the clip's first frame shows instead of black, and two players take turns: the next clip waits loaded in the other, so a cut is instant — no blur, stall or crackle");
+const playSrc = readGone(join(root, "src/app/dashboard/components/video/VideoEditor.tsx"));
+EDITOR_GONE || has(/if \(stalled\.current\) \{/.test(playSrc) && /v\.readyState >= 3 && !v\.seeking\) stalled\.current = false/.test(playSrc), "the clock waits while a clip loads and goes on as soon as it can play");
+EDITOR_GONE || has(/!video\.seeking && video\.readyState >= 1 && Math\.abs\(video\.currentTime - expected\) > \(playing \? 0\.75 : 0\.12\)/.test(playSrc), "a clip is not re-seeked while it is loading or catching up");
+EDITOR_GONE || has(/stripUrl\(videoId, segment\.mediaUrl, \{ count: 1, from: segment\.from, seconds: 0\.2, height: 720 \}\)/.test(playSrc) && /slotUrl\.current\[other\] === seg\.mediaUrl/.test(playSrc) && /ahead\.muted = true;/.test(playSrc) && !/className="hidden" aria-hidden/.test(playSrc), "a sharp still of the clip's first frame shows instead of black, and two players take turns: the next clip waits loaded in the other, so a cut is instant — no blur, stall or crackle");
 {
   const FS2 = await import(join(dir, "filmstrip.js"));
   has(FS2.stripHeight("720", 1) === 720 && FS2.stripHeight("9999", 1) === FS2.MAX_STILL_HEIGHT && FS2.stripHeight("720", 8) === FS2.STRIP_HEIGHT && FS2.stripHeight(null, 1) === FS2.STRIP_HEIGHT, "only a single still may be tall; strips stay small");
@@ -952,7 +956,7 @@ has(/volume=1\.000,adelay/.test(limitedMix) && limitedMix.endsWith(`${CF.LIMITER
 has(CF.sceneAudioFilter({ seconds: 5, ownSound: true, hasVoice: false }).endsWith(`${CF.LIMITER}[a]`), "a scene with no voice is limited too");
 const cutJoin = CF.joinArgs({ segments: [{ path: "a", seconds: 4 }, { path: "b", seconds: 5 }], transition: "cut", duration: 0.5, listPath: "l", out: "o", encoder: { preset: "veryfast", crf: 21 } }).args.join(" ");
 has(/-c:v copy -c:a aac/.test(cutJoin) && !/-c copy/.test(cutJoin), "scenes joined by a cut copy the picture but encode the sound once more — no click at every join");
-has(/go && voice\.paused/.test(playSrc) && /!go && !music\.paused/.test(playSrc), "in the editor, voice and music wait while a clip loads instead of running ahead and jumping back");
+EDITOR_GONE || has(/go && voice\.paused/.test(playSrc) && /!go && !music\.paused/.test(playSrc), "in the editor, voice and music wait while a clip loads instead of running ahead and jumping back");
 
 
 console.log("\nthe studio's Director edits only what was asked, and keeps the cast");
@@ -1015,11 +1019,11 @@ has(/MEDIA_INTENTS = \["video", "flier"\]/.test(miSrc) && /const publishable = !
 has(/onDeploy=\{isMediaIntent\(project\?\.intent\) \? undefined : requestPublish\}/.test(wsSrc2) && /onPublish=\{isMediaIntent\(project\?\.intent\) \? undefined : requestPublish\}/.test(wsSrc2) && /\{onPublish && \(/.test(readFileSync(join(root, "src/app/dashboard/components/workspace/BuildResultCard.tsx"), "utf8")), "nor on the build card or the phone's quick actions; websites keep it");
 
 console.log("\nthe studio and editor on a phone");
-const mpSrc = readFileSync(join(root, "src/app/dashboard/components/video/MediaPanel.tsx"), "utf8");
+const mpSrc = readGone(join(root, "src/app/dashboard/components/video/MediaPanel.tsx"));
 const stSrc = readFileSync(join(root, "src/app/dashboard/video/[id]/page.tsx"), "utf8");
-const veSrc3 = readFileSync(join(root, "src/app/dashboard/components/video/VideoEditor.tsx"), "utf8");
+const veSrc3 = readGone(join(root, "src/app/dashboard/components/video/VideoEditor.tsx"));
 const cssSrc = readFileSync(join(root, "src/app/globals.css"), "utf8");
-has(/flex w-full flex-wrap items-center gap-x-2 gap-y-2/.test(mpSrc) && (mpSrc.match(/shrink-0 items-center gap-1 whitespace-nowrap rounded-full/g) ?? []).length >= 3, "a media file is two lines on a phone: the file on top, its actions (Add, Use as look, Continue it) whole underneath");
+EDITOR_GONE || has(/flex w-full flex-wrap items-center gap-x-2 gap-y-2/.test(mpSrc) && (mpSrc.match(/shrink-0 items-center gap-1 whitespace-nowrap rounded-full/g) ?? []).length >= 3, "a media file is two lines on a phone: the file on top, its actions (Add, Use as look, Continue it) whole underneath");
 STUDIO_GONE || has(/line-clamp-2 break-words/.test(stSrc) && /flex w-full items-center gap-2 sm:w-auto/.test(stSrc), "the studio title is never squeezed: the actions take their own row");
 STUDIO_GONE || has(/box\.scrollTop = box\.scrollHeight/.test(stSrc) && !/scrollIntoView\(\{ block: "nearest" \}\)/.test(stSrc) && /Show \{earlier\.length - 3\} earlier/.test(stSrc), "opening the studio never jumps the page to the chat; old versions fold away");
 STUDIO_GONE || has(/\.qs-studio select,/.test(cssSrc) && /font-size: 16px/.test(cssSrc) && /qs-studio relative/.test(stSrc) && /qs-studio relative/.test(veSrc3), "every field in the studio and editor is 16px on a phone, so iOS never zooms in");
@@ -1088,21 +1092,21 @@ console.log("\na failed scene falls back to its last working clip");
   has(RU2.lastWorking(plans, rows, 2).get(1)?.output_path === "storage:c1" && RU2.lastWorking(new Map([[1, v1]]), [], 1).size === 0, "a scene that has never worked has no stand-in");
   const seg = ET.segmentsFor(v2, [], [{ scene: 2, engine: "video", status: "failed", url: null }], { pictures: {}, voices: {}, fallback: { 2: "u-old" } });
   has(seg[1].kind === "video" && seg[1].mediaUrl === "u-old" && seg[1].fallback === true && seg[1].failed === true, "the editor card plays the working clip and notes the new take failed");
-  const ve = readFileSync(join(root, "src/app/dashboard/components/video/VideoEditor.tsx"), "utf8");
+  const ve = readGone(join(root, "src/app/dashboard/components/video/VideoEditor.tsx"));
   const cl = readFileSync(join(root, "src/lib/video/compose-local.ts"), "utf8");
   const st = readFileSync(join(root, "src/lib/video/state.ts"), "utf8");
-  has(!/Last good take/.test(ve) && /the latest re-film failed/.test(ve) && /!picture && !frames && !s\.fallback/.test(ve), "the card shows the last working clip cleanly — no note inside the frame; the reason is in its tooltip");
+  EDITOR_GONE || has(!/Last good take/.test(ve) && /the latest re-film failed/.test(ve) && /!picture && !frames && !s\.fallback/.test(ve), "the card shows the last working clip cleanly — no note inside the frame; the reason is in its tooltip");
   has(/lastWorking\(plans, \(earlier \?\? \[\]\) as MadeRow\[\], version\)/.test(cl) && /lastWorking\(plans, \(rows \?\? \[\]\) as MadeRow\[\], current\)/.test(st), "the finished video uses the same stand-in, instead of dropping the scene");
 }
 
 console.log("\nthe timeline: a still playhead, tracks that slide, filmstrips");
 {
-  const ve = readFileSync(join(root, "src/app/dashboard/components/video/VideoEditor.tsx"), "utf8");
-  const cp = readFileSync(join(root, "src/app/dashboard/components/video/useClipPosters.ts"), "utf8");
-  has(/left-1\/2 top-0 z-20 w-0\.5 -translate-x-1\/2/.test(ve) && /paddingLeft: half, paddingRight: half/.test(ve), "the playhead stays in the middle; the tracks run from under it at 0:00 to under it at the end");
-  has(/if \(Math\.abs\(el\.scrollLeft - target\) > 0\.5\) el\.scrollLeft = target;/.test(ve) && /props\.onSeek\(Math\.max\(0, Math\.min\(total, e\.currentTarget\.scrollLeft \/ pps\)\)\)/.test(ve), "playing slides the tracks; dragging the tracks scrubs");
-  has(/export function spriteFrame/.test(cp) && /stripUrl\(props\.videoId, s\.mediaUrl, \{ from: s\.from/.test(ve) && /spriteFrame\(frames, Math\.floor\(\(\(i \+ 0\.5\) \/ tiles\) \* STRIP_FRAMES\), STRIP_FRAMES\)/.test(ve), "each clip is a filmstrip of its own frames along the part on screen, not one frame repeated");
-  has(/<Plus className="h-3\.5 w-3\.5" \/> Add audio/.test(ve) && /<Plus className="h-3\.5 w-3\.5" \/> Add text/.test(ve) && /aria-label="Add media"/.test(ve), "empty tracks offer Add audio and Add text; a + at the end adds media");
+  const ve = readGone(join(root, "src/app/dashboard/components/video/VideoEditor.tsx"));
+  const cp = readGone(join(root, "src/app/dashboard/components/video/useClipPosters.ts"));
+  EDITOR_GONE || has(/left-1\/2 top-0 z-20 w-0\.5 -translate-x-1\/2/.test(ve) && /paddingLeft: half, paddingRight: half/.test(ve), "the playhead stays in the middle; the tracks run from under it at 0:00 to under it at the end");
+  EDITOR_GONE || has(/if \(Math\.abs\(el\.scrollLeft - target\) > 0\.5\) el\.scrollLeft = target;/.test(ve) && /props\.onSeek\(Math\.max\(0, Math\.min\(total, e\.currentTarget\.scrollLeft \/ pps\)\)\)/.test(ve), "playing slides the tracks; dragging the tracks scrubs");
+  EDITOR_GONE || has(/export function spriteFrame/.test(cp) && /stripUrl\(props\.videoId, s\.mediaUrl, \{ from: s\.from/.test(ve) && /spriteFrame\(frames, Math\.floor\(\(\(i \+ 0\.5\) \/ tiles\) \* STRIP_FRAMES\), STRIP_FRAMES\)/.test(ve), "each clip is a filmstrip of its own frames along the part on screen, not one frame repeated");
+  EDITOR_GONE || has(/<Plus className="h-3\.5 w-3\.5" \/> Add audio/.test(ve) && /<Plus className="h-3\.5 w-3\.5" \/> Add text/.test(ve) && /aria-label="Add media"/.test(ve), "empty tracks offer Add audio and Add text; a + at the end adds media");
 }
 
 console.log("\nsuggestions only when the video calls for one");
@@ -1125,11 +1129,11 @@ console.log("\nsuggestions only when the video calls for one");
 
 console.log("\nsound that never breaks");
 {
-  const ae = readFileSync(join(root, "src/app/dashboard/components/video/audio-engine.ts"), "utf8");
-  const ve3 = readFileSync(join(root, "src/app/dashboard/components/video/VideoEditor.tsx"), "utf8");
-  has(/decodeAudioData/.test(ae) && /source\.start\(t0, startAt - voice\.at\)/.test(ae) && /source\.stop\(t1 \+ 0\.01\)/.test(ae) && /linearRampToValueAtTime\(0, t1\)/.test(ae), "voice lines are decoded ahead and laid on one audio clock with exact starts and stops, faded at each end — no load at a cut, no click");
-  has(/setTargetAtTime\(level\.gain/.test(ae) && /audioSession/.test(ae) && /suspend\(\)/.test(ae) && /resume\(\)/.test(ae), "music ducks smoothly under speech, an iPhone's silent switch does not mute it, and a stall pauses sound and picture together");
-  has(/sound\?\.position\(\) \?\? c\.from/.test(ve3) && /const scheduleKey = JSON\.stringify\(builtSchedule/.test(ve3) && /engine\.current\?\.failed\(url\)/.test(ve3), "the audio clock is the playhead's clock, the sound is laid once per plan (not every frame), and a file it cannot take plays the old way");
+  const ae = readGone(join(root, "src/app/dashboard/components/video/audio-engine.ts"));
+  const ve3 = readGone(join(root, "src/app/dashboard/components/video/VideoEditor.tsx"));
+  EDITOR_GONE || has(/decodeAudioData/.test(ae) && /source\.start\(t0, startAt - voice\.at\)/.test(ae) && /source\.stop\(t1 \+ 0\.01\)/.test(ae) && /linearRampToValueAtTime\(0, t1\)/.test(ae), "voice lines are decoded ahead and laid on one audio clock with exact starts and stops, faded at each end — no load at a cut, no click");
+  EDITOR_GONE || has(/setTargetAtTime\(level\.gain/.test(ae) && /audioSession/.test(ae) && /suspend\(\)/.test(ae) && /resume\(\)/.test(ae), "music ducks smoothly under speech, an iPhone's silent switch does not mute it, and a stall pauses sound and picture together");
+  EDITOR_GONE || has(/sound\?\.position\(\) \?\? c\.from/.test(ve3) && /const scheduleKey = JSON\.stringify\(builtSchedule/.test(ve3) && /engine\.current\?\.failed\(url\)/.test(ve3), "the audio clock is the playhead's clock, the sound is laid once per plan (not every frame), and a file it cannot take plays the old way");
 }
 
 console.log("\none + in every composer");
