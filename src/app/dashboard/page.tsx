@@ -54,7 +54,7 @@ import {
 } from "@/lib/builder/targets";
 import { ACCEPT, MAX_ATTACHMENTS } from "@/lib/project-attachments";
 import { ACCEPT_ATTRIBUTE as VIDEO_ACCEPT, MAX_UPLOADS as VIDEO_MAX_UPLOADS } from "@/lib/video/assets";
-import { PIPELINES, answersFor, isOffered, type PipelineId } from "@/lib/video/pipelines";
+import { OFFERED, PIPELINES, answersFor, isOffered, type PipelineId } from "@/lib/video/pipelines";
 import VideoTypeGrid from "./components/video/VideoTypeGrid";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -242,6 +242,13 @@ export default function DashboardPage() {
     url.searchParams.delete("import");
     window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
   }, []);
+
+  /* With one video type there is nothing to choose: the Video tab starts on
+     it, with its template in the box. */
+  useEffect(() => {
+    if (activeCategory === "video" && !videoPipeline && OFFERED.length === 1) pickVideoType(OFFERED[0]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeCategory, videoPipeline]);
 
   /* ?create=video (the Videos page's New video) opens on the Video tab,
      and ?type=<pipeline> picks the kind too — e.g. full_movie. */

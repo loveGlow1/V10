@@ -46,7 +46,7 @@ const has = (cond, t, d) => { if (cond) { passed++; console.log(`ok    ${t}`); }
 
 console.log("pipelines");
 has(P.PIPELINE_IDS.length === 12, "twelve pipelines");
-has(P.GRID.join() === "ugc_influencer,cinematic_short" && P.isOffered("ugc_influencer") && P.isOffered("cinematic_short") && !P.isOffered("commercial_ad") && P.isPipelineId("commercial_ad"), "only UGC and Cinematic can be started; the other types stay defined for videos already made");
+has(P.GRID.join() === "ugc_influencer" && P.isOffered("ugc_influencer") && !P.isOffered("cinematic_short") && !P.isOffered("commercial_ad") && P.isPipelineId("cinematic_short"), "only UGC can be started; the other types stay defined for videos already made");
 for (const id of P.PIPELINE_IDS) {
   const p = P.PIPELINES[id];
   has(p.id === id && p.stages.length >= 4 && p.questions.length >= 2 && p.director.length >= 1 && p.engines.includes(p.defaultEngine), `${id}: stages, questions, director rules, engines`);

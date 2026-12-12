@@ -34,8 +34,8 @@ export async function POST(request: Request) {
   if ("error" in session) return session.error;
 
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
-  /* Only UGC and Cinematic can be started (pipelines.ts OFFERED). */
-  if (!body || !isOffered(body.pipeline)) return NextResponse.json({ error: "Choose UGC or Cinematic." }, { status: 400 });
+  /* Only UGC can be started (pipelines.ts OFFERED). */
+  if (!body || !isOffered(body.pipeline)) return NextResponse.json({ error: "Only UGC videos can be made." }, { status: 400 });
   const pipeline = PIPELINES[body.pipeline];
   const brief = typeof body.brief === "string" ? body.brief.trim().slice(0, 8000) : "";
   if (!brief) return NextResponse.json({ error: "Describe the video you want." }, { status: 400 });
