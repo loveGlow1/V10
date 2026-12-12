@@ -356,7 +356,7 @@ has(/\.eq\("provider", "n8n:minimax"\)[\s\S]{0,60}\.eq\("status", "running"\)/.t
 
 /* The studio is a workspace: the Director's chat edits the video in words. */
 const studioPage = readFileSync(join(root, "src/app/dashboard/video/[id]/page.tsx"), "utf8");
-has(/<DirectorChat/.test(studioPage) && /onAsk=\{\(text\) => plan\(\{ note: text \}\)\}/.test(studioPage), "the studio has the Director's chat, and a message there makes a new version");
+has(/<FlowPrompt/.test(studioPage) && /onAsk=\{\(text\) => plan\(\{ note: text \}\)\}/.test(studioPage), "the studio's prompt bar asks the Director, and a message there makes a new version");
 has(/Change only scene \$\{scene\.n\}, keep every other scene exactly as it is/.test(studioPage), "a scene can be changed on its own");
 has(/payment required\|402/.test(studioPage) && /out of credit, so no clips were made and nothing was charged/.test(studioPage), "a render that made nothing says why, in words");
 

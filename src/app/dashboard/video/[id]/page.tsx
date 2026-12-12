@@ -27,7 +27,6 @@ import { suggestionsFor } from "@/lib/video/suggest";
 import { scriptText, sourceSeconds, totalSeconds, type ProductionPlan, type QaIssue, type Scene } from "@/lib/video/plan";
 import { sceneFromAsset, toggleReference, withContinuation } from "@/lib/video/timeline";
 
-import CharactersPanel from "../../components/video/CharactersPanel";
 import MediaPanel, { type PanelAsset } from "../../components/video/MediaPanel";
 import TimelineClip from "../../components/video/TimelineClip";
 import VideoSettings from "../../components/video/VideoSettings";
@@ -48,7 +47,6 @@ type Loaded = {
   parts?: string[];
 };
 
-const STEPS = ["Type", "Questions", "Plan", "Scenes", "Generate", "QA", "Preview", "Export"];
 const HEALTH: Record<string, string> = {
   available: "Connected",
   disabled: "Not switched on",
@@ -171,7 +169,6 @@ export default function VideoStudioPage({ params }: { params: Promise<{ id: stri
   const dirty = useMemo(() => Boolean(draft && data?.latest && JSON.stringify(draft) !== JSON.stringify(data.latest.plan)), [draft, data]);
 
   const status = data?.video.status;
-  const step = !data?.latest ? (busy === "plan" ? 2 : 1) : status === "ready" ? 7 : status === "rendering" ? 4 : 3;
 
   /* While a render runs, its jobs report in one by one; check every few seconds. */
   useEffect(() => {
@@ -300,22 +297,13 @@ export default function VideoStudioPage({ params }: { params: Promise<{ id: stri
         </div>
       </header>
 
-      {/* Steps */}
-      <ol className="mt-5 flex gap-1 overflow-x-auto pb-1 [scrollbar-width:none]">
-        {STEPS.map((label, index) => {
-          const done = index < step + 1 && !(index === 4 && !renderResult?.ok);
-          return (
-            <li key={label} className={`flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-[12px] ${done ? "bg-layer/[0.08] text-ink" : "text-muted"}`}>
-              {done ? <Check className="h-3 w-3" /> : <span className="w-3 text-center">{index + 1}</span>}
-              {label}
-            </li>
-          );
-        })}
-      </ol>
 
       {error && <p role="alert" className="mt-4 rounded-[10px] border border-danger/30 bg-danger/[0.08] px-3 py-2 text-[13px] text-danger">{error}</p>}
 
-      {/* The person's own clips, sound and pictures — for every video. */}
+      {/* Before a plan only, and only where the video cannot be planned without
+          the person's own files (their clips, product, photo or likeness).
+          Everything after that is asked of the AI in the prompt bar. */}
+      {!data.latest && pipeline.needsReference && (
       <MediaPanel
         videoId={id}
         assets={data.assets}
@@ -362,26 +350,8 @@ export default function VideoStudioPage({ params }: { params: Promise<{ id: stri
           </button>
         )}
       </MediaPanel>
+      )}
 
-      <div className="mt-4">
-        <CharactersPanel
-          videoId={id}
-          cast={shown?.characters ?? []}
-          photos={data.assets}
-          onCast={(cast) => {
-            const ids = new Set(cast.map((c) => c.id));
-            setDraft((current) =>
-              current
-                ? {
-                    ...current,
-                    characters: cast.length ? cast : undefined,
-                    scenes: current.scenes.map((scene) => (scene.characters ? { ...scene, characters: scene.characters.filter((cid) => ids.has(cid)) } : scene)),
-                  }
-                : current,
-            );
-          }}
-        />
-      </div>
 
       {!shown && busy === "plan" && (
         <div className="mt-10 flex flex-col items-center gap-3 text-center text-soft">
@@ -403,8 +373,8 @@ export default function VideoStudioPage({ params }: { params: Promise<{ id: stri
            beside them — ask for a change in words and get a new version, the
            way an app is edited. On a phone: the video, then the chat, then
            the scenes. */
-        <div className="mt-5 grid gap-5 lg:grid-cols-[360px_minmax(0,1fr)]">
-          <div className="min-w-0 space-y-4 lg:col-start-2 lg:row-start-1">
+        <div className="mx-auto mt-5 grid max-w-[900px] gap-5 pb-40">
+          <div className="min-w-0 space-y-4">
             {/* Step 7: preview */}
             {data.final || data.renders.some((r) => (r.engine === "video" || r.engine === "avatar") && r.status === "done" && r.url) ? (
               <FinalCut plan={data.latest?.plan ?? shown} renders={data.renders} final={data.final} parts={data.parts ?? []} title={shown.title} />
@@ -449,28 +419,16 @@ export default function VideoStudioPage({ params }: { params: Promise<{ id: stri
             </section>
           </div>
 
-          <DirectorChat
+          <FlowPrompt
             plan={shown}
-            versions={data.versions}
-            current={data.latest?.version ?? null}
-            title={shown.title}
-            scenes={shown.scenes.length}
-            seconds={totalSeconds(shown)}
             renders={data.renders}
-            status={status ?? ""}
             busy={busy}
-            note={note}
-            setNote={setNote}
             onAsk={(text) => plan({ note: text })}
             onStop={() => planAbort.current?.abort()}
-            onRender={() => void render()}
-            canRender={!dirty && status !== "rendering"}
-            cost={data.cost}
-            videoId={id}
-            onUploaded={() => void load(true)}
           />
 
-          <div className="min-w-0 space-y-4 lg:col-start-2 lg:row-start-2">
+
+          <div className="min-w-0 space-y-4">
             <VideoSettings plan={shown} audioAssets={data.assets} onChange={(next) => setDraft(next)} />
             {saved && !dirty && <p className="text-[12.5px] text-emerald-400">{saved}</p>}
             {/* Step 4: scenes — the timeline */}
@@ -1102,6 +1060,86 @@ function sessionList(messages: VideoMessage[], active: number): SessionItem[] {
 
 /* The Director's chat: every version as a turn of the conversation, the
    render's outcome said plainly, and a box to ask for the next change. */
+/* The page's one way to change the video: describe it. A prompt bar pinned
+   to the bottom, the way an AI studio is used — the Director makes the
+   change as a new version (the same plan({ note }) the chat used), and the
+   last answer shows above the bar. Suggestions are one tap. */
+function FlowPrompt(props: {
+  plan: ProductionPlan | null;
+  renders: RenderRow[];
+  busy: string | null;
+  onAsk: (text: string) => Promise<{ ok: boolean; error?: string; version?: number | null; message?: string }>;
+  onStop: () => void;
+}) {
+  const [text, setText] = useState("");
+  const [answer, setAnswer] = useState<{ ok: boolean; text: string } | null>(null);
+  const suggestions = useMemo(() => suggestionsFor(props.plan, props.renders).slice(0, 4), [props.plan, props.renders]);
+  const working = props.busy === "plan";
+  async function send(value: string) {
+    const ask = value.trim();
+    if (!ask || props.busy) return;
+    setText("");
+    setAnswer(null);
+    const result = await props.onAsk(ask);
+    setAnswer({ ok: result.ok, text: result.ok ? result.message ?? (result.version ? `Done — version ${result.version}.` : "Done.") : result.error ?? "That change couldn't be made just now." });
+  }
+  return (
+    <div className="fixed inset-x-0 bottom-0 z-40 px-3 pb-[max(12px,env(safe-area-inset-bottom))] pt-6 [background:linear-gradient(to_top,var(--qs-canvas,#09090b)_55%,transparent)]">
+      <div className="mx-auto max-w-[760px]">
+        {(answer || working) && (
+          <p role="status" className={`mb-2 rounded-[12px] border px-3 py-2 text-[12.5px] ${answer && !answer.ok ? "border-danger/30 bg-danger/[0.08] text-danger" : "border-line/[0.1] bg-panel text-soft"}`}>
+            {working ? (
+              <span className="flex items-center gap-2"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Making that change…</span>
+            ) : (
+              answer?.text
+            )}
+          </p>
+        )}
+        {!working && suggestions.length > 0 && (
+          <div className="mb-2 flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none]">
+            {suggestions.map((s) => (
+              <button key={s.id} type="button" onClick={() => void send(s.note)} className="h-7 shrink-0 whitespace-nowrap rounded-full border border-line/[0.12] bg-panel px-3 text-[12px] text-soft hover:text-ink">
+                {s.label}
+              </button>
+            ))}
+          </div>
+        )}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void send(text);
+          }}
+          className="flex items-end gap-2 rounded-[20px] border border-line/[0.14] bg-panel p-2 shadow-[0_18px_50px_-20px_rgba(0,0,0,0.8)] focus-within:border-line/[0.3]"
+        >
+          <textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                void send(text);
+              }
+            }}
+            rows={1}
+            aria-label="Describe a change"
+            placeholder="Describe a change… e.g. make scene 2 slow motion and the music warmer"
+            className="max-h-36 min-h-[40px] flex-1 resize-none bg-transparent px-2 py-2 text-[14px] leading-snug text-ink outline-none placeholder:text-muted"
+          />
+          {working ? (
+            <button type="button" onClick={props.onStop} aria-label="Stop" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-layer/[0.12] text-ink">
+              <X className="h-4 w-4" />
+            </button>
+          ) : (
+            <button type="submit" disabled={!text.trim() || props.busy !== null} aria-label="Send" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-solid text-onSolid disabled:opacity-40">
+              <Sparkles className="h-4 w-4" />
+            </button>
+          )}
+        </form>
+      </div>
+    </div>
+  );
+}
+
 function DirectorChat(props: {
   /** The plan as shown, for the suggestions (lib/video/suggest.ts). */
   plan: ProductionPlan | null;
