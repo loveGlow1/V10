@@ -88,7 +88,7 @@ import VideoSettings from "./VideoSettings";
 
 type RenderRow = { scene: number | null; engine: string; status: string; error: string | null; url: string | null };
 type Loaded = {
-  video: { id: string; pipeline: string; title: string; status: string; current_version: number };
+  video: { id: string; pipeline: string; title: string; status: string; current_version: number; project_id?: string | null };
   latest: { version: number; plan: ProductionPlan } | null;
   assets: (PanelAsset & { storage_path: string })[];
   renders: RenderRow[];
@@ -747,7 +747,7 @@ export default function VideoEditor({ id }: { id: string }) {
     <main className="qs-studio relative z-10 mx-auto w-full max-w-[1400px] flex-1 px-3 pb-28 pt-4 md:px-5 lg:pb-16">
       {/* Top bar */}
       <header className="flex flex-wrap items-center gap-2">
-        <Link href={`/dashboard/video/${id}`} aria-label="Back to the studio" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-line/[0.08] text-soft hover:text-ink">
+        <Link href={data.video.project_id ? `/dashboard/project/${data.video.project_id}` : "/dashboard"} aria-label="Back to the video" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-line/[0.08] text-soft hover:text-ink">
           <ArrowLeft className="h-4 w-4" />
         </Link>
         <div className="min-w-0 flex-1 basis-[60%] sm:basis-auto">

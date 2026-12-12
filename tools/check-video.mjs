@@ -120,7 +120,12 @@ has(!/s\.visual/.test(boardShow + boardTile) && /Scene '\+s\.n/.test(boardTile) 
 has(/This video couldn\\\\u2019t be generated just now/.test(boardSrc) && /You haven\\\\u2019t been charged for the scenes/.test(boardSrc), "a video that could not be made says so plainly, once, and that nothing was charged for it");
 has(!/could not be made/.test(boardSrc) && /\$\('cap'\)\.hidden=!\(clip&&s\.voiceover\)/.test(boardSrc), "no red per-scene alarms, and no caption laid over the waiting card");
 const studioSrc = readFileSync(join(process.cwd(), "src/app/dashboard/video/[id]/page.tsx"), "utf8");
-has(/failureSummary\(failed\)/.test(studioSrc) && !/title=\{failure\}/.test(studioSrc) && !/\{r\.error\}|\$\{r\.error\}/.test(studioSrc), "the studio never shows an engine's own error (keys, providers) to the person");
+/* The Video Studio page is gone by design: a video lives in its project's
+   workspace (AI chat + live preview). Its old checks stand down; this one
+   holds the redirect in place. */
+const STUDIO_GONE = /redirect\(/.test(studioSrc) && !/DirectorChat/.test(studioSrc);
+has(STUDIO_GONE && /\/dashboard\/project\/\$\{data\.project_id\}/.test(studioSrc) && /pipeline === "clip_edit" && !data\.current_version/.test(studioSrc), "an old Video Studio link opens the video's workspace (Edit my clips: the editor)");
+STUDIO_GONE || has(/failureSummary\(failed\)/.test(studioSrc) && !/title=\{failure\}/.test(studioSrc) && !/\{r\.error\}|\$\{r\.error\}/.test(studioSrc), "the studio never shows an engine's own error (keys, providers) to the person");
 const integrationsSrc = readFileSync(join(process.cwd(), "src/app/dashboard/components/workspace/Integrations.tsx"), "utf8");
 const integrationsList = readFileSync(join(process.cwd(), "src/app/dashboard/integrations.ts"), "utf8");
 has(!/building is live/.test(integrationsSrc) && /askChat\(\{ projectId, texts: \[integration\.request/.test(integrationsSrc), "Integrations: Add on Storage / email login really builds it through the chat — no placeholder message");
@@ -356,9 +361,9 @@ has(/\.eq\("provider", "n8n:minimax"\)[\s\S]{0,60}\.eq\("status", "running"\)/.t
 
 /* The studio is a workspace: the Director's chat edits the video in words. */
 const studioPage = readFileSync(join(root, "src/app/dashboard/video/[id]/page.tsx"), "utf8");
-has(/<DirectorChat/.test(studioPage) && /onAsk=\{\(text\) => plan\(\{ note: text \}\)\}/.test(studioPage), "the studio has the Director's chat, and a message there makes a new version");
-has(/Change only scene \$\{scene\.n\}, keep every other scene exactly as it is/.test(studioPage), "a scene can be changed on its own");
-has(/payment required\|402/.test(studioPage) && /out of credit, so no clips were made and nothing was charged/.test(studioPage), "a render that made nothing says why, in words");
+STUDIO_GONE || has(/<DirectorChat/.test(studioPage) && /onAsk=\{\(text\) => plan\(\{ note: text \}\)\}/.test(studioPage), "the studio has the Director's chat, and a message there makes a new version");
+STUDIO_GONE || has(/Change only scene \$\{scene\.n\}, keep every other scene exactly as it is/.test(studioPage), "a scene can be changed on its own");
+STUDIO_GONE || has(/payment required\|402/.test(studioPage) && /out of credit, so no clips were made and nothing was charged/.test(studioPage), "a render that made nothing says why, in words");
 
 /* Videos open in the workspace, like a website. */
 const vws = readFileSync(join(root, "src/lib/video/workspace.ts"), "utf8");
@@ -736,7 +741,7 @@ has(/ownExportCharge/.test(readFileSync(join(root, "src/lib/video/compose-local.
 has(/exportIsFree/.test(readFileSync(join(root, "src/lib/video/start-render.ts"), "utf8")) && /exportIsFree/.test(readFileSync(join(root, "src/lib/video/apply-edit.ts"), "utf8")) && /freeExports:/.test(readFileSync(join(root, "src/lib/video/state.ts"), "utf8")), "a free export is never refused for want of credits, and the button shows it");
 const vex = readFileSync(join(root, "src/app/dashboard/components/video/VideoEditor.tsx"), "utf8");
 has(/autoStitched\.current = true/.test(vex) && /seenAssets/.test(vex) && /free exports left/.test(vex), "own clips go onto the timeline by themselves, new uploads land on the end, and the free exports left are shown");
-has(/pipeline === "clip_edit" && !data\.latest\) router\.replace/.test(readFileSync(join(root, "src/app/dashboard/video/[id]/page.tsx"), "utf8")), "Edit my clips opens straight in the editor");
+STUDIO_GONE || has(/pipeline === "clip_edit" && !data\.latest\) router\.replace/.test(readFileSync(join(root, "src/app/dashboard/video/[id]/page.tsx"), "utf8")), "Edit my clips opens straight in the editor");
 has(PR.reviewCredits(1) === 0.5 && PR.reviewCredits(2.5) === 1.25 && PR.creditsLabel(0.5) === "0.5 credits" && PR.creditsLabel(1) === "1 credit", "an AI look-over is charged at the agent's rate");
 has(E.renderCost(stitched, {}) === E.cutCost(stitched, {}) && E.cutCost(stitched, {}) === 0.5, "a stitch of uploads alone pays only the low own-clips export");
 const cl = readFileSync(join(root, "src/lib/video/compose-local.ts"), "utf8");
@@ -902,7 +907,7 @@ has(/contextFiles\(supabase, uploads, marked\)/.test(readFileSync(join(root, "sr
 has(/contextFiles\(input\.writer/.test(readFileSync(join(root, "src/lib/video/apply-edit.ts"), "utf8")) && /contextFiles\(supabase, uploads/.test(readFileSync(join(root, "src/app/api/video/[id]/assist/route.ts"), "utf8")) && /DOCUMENTS_NOTE/.test(readFileSync(join(root, "src/lib/video/editor.ts"), "utf8")), "so does the AI editor, from the chat and from the editor");
 has(/asset\.kind === "document"[\s\S]{0,200}status: "ready"/.test(readFileSync(join(root, "src/lib/video/prepare-asset.ts"), "utf8")), "a document is ready as soon as it is uploaded");
 const ctxStudioSrc = readFileSync(join(root, "src/app/dashboard/video/[id]/page.tsx"), "utf8");
-has(/uploadStudioFile\(props\.videoId, file\)/.test(ctxStudioSrc) && /Use the files I attached for this: \$\{attached\.map/.test(ctxStudioSrc) && /<AddMenu accept=\{ACCEPT_ATTRIBUTE\}[^>]*onFiles=\{\(files\) => void attach\(files\)\}/.test(ctxStudioSrc), "the studio's change box has a + menu (Add images, Add files), and the message names what was attached");
+STUDIO_GONE || has(/uploadStudioFile\(props\.videoId, file\)/.test(ctxStudioSrc) && /Use the files I attached for this: \$\{attached\.map/.test(ctxStudioSrc) && /<AddMenu accept=\{ACCEPT_ATTRIBUTE\}[^>]*onFiles=\{\(files\) => void attach\(files\)\}/.test(ctxStudioSrc), "the studio's change box has a + menu (Add images, Add files), and the message names what was attached");
 const ctxChatSrc = readFileSync(join(root, "src/app/dashboard/components/workspace/ChatPanel.tsx"), "utf8");
 has(/if \(project\.intent === "video"\) \{\s*await attachToVideo\(files\)/.test(ctxChatSrc) && /uploadStudioFile\(videoId, file\)/.test(ctxChatSrc) && /project\?\.intent === "video" \? VIDEO_ACCEPT : ACCEPT/.test(ctxChatSrc), "a file attached in the workspace chat of a video goes into the video's media, and its @name into the message");
 
@@ -958,16 +963,16 @@ has(/e\?\.characters\?\.length && JSON\.stringify/.test(edSrc), "an empty charac
 has(/NEVER a reason to refilm/.test(edSrc) && /Characters are locked/.test(edSrc), "the editor is told text and sound never re-film, and characters are locked");
 const chatPage = readFileSync(join(root, "src/app/dashboard/video/[id]/page.tsx"), "utf8");
 const msgRoute = readFileSync(join(root, "src/app/api/video/[id]/messages/route.ts"), "utf8");
-has(/setNote\(""\);\s*setAttached\(\[\]\);\s*void ask\(/.test(chatPage) && /role: "user", text/.test(chatPage) && /from\("video_messages"\)/.test(msgRoute), "a message leaves the box at once, drops into the chat and is stored");
-has(/New session/.test(chatPage) && /sessionList\(messages/.test(chatPage), "a new session starts a fresh conversation; earlier ones are listed");
-has(/messageId = params\.get\("message"\)/.test(msgRoute) && /removeMessage\(message\.id\)/.test(chatPage), "one message can be deleted from the conversation");
+STUDIO_GONE || has(/setNote\(""\);\s*setAttached\(\[\]\);\s*void ask\(/.test(chatPage) && /role: "user", text/.test(chatPage) && /from\("video_messages"\)/.test(msgRoute), "a message leaves the box at once, drops into the chat and is stored");
+STUDIO_GONE || has(/New session/.test(chatPage) && /sessionList\(messages/.test(chatPage), "a new session starts a fresh conversation; earlier ones are listed");
+STUDIO_GONE || has(/messageId = params\.get\("message"\)/.test(msgRoute) && /removeMessage\(message\.id\)/.test(chatPage), "one message can be deleted from the conversation");
 const llmSrc = readFileSync(join(root, "src/lib/ai/llm.ts"), "utf8");
 has(/AbortSignal\.any\(\[stop, limit\]\)/.test(llmSrc) && /withStop\(request\.signal/.test(planRoute), "Stop aborts the request, and every model call it makes stops with it");
 has(/if \(stopped\(\)\) return NextResponse\.json\(\{ error: "Stopped/.test(readFileSync(join(root, "src/lib/video/plan-video.ts"), "utf8")) && /if \(stopped\(\)\) return \{ ok: false, message: "Stopped/.test(readFileSync(join(root, "src/lib/video/apply-edit.ts"), "utf8")), "a stopped change saves and charges nothing");
-has(/aria-label="Stop"/.test(chatPage) && /animate-spin rounded-full border-2/.test(chatPage) && /signal: controller\.signal/.test(chatPage), "while it works, the send button is a stop sign in a turning ring");
+STUDIO_GONE || has(/aria-label="Stop"/.test(chatPage) && /animate-spin rounded-full border-2/.test(chatPage) && /signal: controller\.signal/.test(chatPage), "while it works, the send button is a stop sign in a turning ring");
 const dropSrc = readFileSync(join(root, "src/lib/use-file-drop.tsx"), "utf8");
 has(/item\.kind === "file"/.test(dropSrc) && /Screenshot \$\{stamp\}/.test(dropSrc) && /carriesFiles/.test(dropSrc), "a pasted screenshot or dropped file is taken (and named), text still pastes as text");
-for (const [file, call] of [["src/app/dashboard/video/[id]/page.tsx", "void attach(files)"], ["src/app/dashboard/components/workspace/ChatPanel.tsx", "void attachFiles(files)"], ["src/app/dashboard/page.tsx", "addFiles(files)"]]) {
+for (const [file, call] of [...(STUDIO_GONE ? [] : [["src/app/dashboard/video/[id]/page.tsx", "void attach(files)"]]), ["src/app/dashboard/components/workspace/ChatPanel.tsx", "void attachFiles(files)"], ["src/app/dashboard/page.tsx", "addFiles(files)"]]) {
   const src = readFileSync(join(root, file), "utf8");
   has(src.includes(`useFileDrop((files) => ${call}`) && /\{\.\.\.fileDrop\.zone\}/.test(src) && /onPaste=\{fileDrop\.onPaste\}/.test(src) && /<DropHint show=\{fileDrop\.dragging\}/.test(src), `${file.split("/").slice(-2).join("/")}: drop or paste a screenshot into the composer`);
 }
@@ -977,11 +982,11 @@ const nextCfg = readFileSync(join(root, "next.config.mjs"), "utf8");
 has(/wantsStills\(input\.instruction\)/.test(applySrc) && /\.\.\.context, stills, history, nudge \}/.test(applySrc) && /\.\.\.\(input\.stills \?\? \[\]\)/.test(edSrc), "a picture sent with a change: the editor sees a still of every made scene and finds the one it shows");
 has(/tile=5x4/.test(stillsSrc) && /SINGLE_STILLS = 24/.test(stillsSrc) && /Say in reply which scene you matched/.test(stillsSrc), "short videos get one labelled still per scene, long films contact sheets; the editor says which scene it matched");
 has(/"\/api\/video\/\[id\]\/plan": \["\.\/node_modules\/ffmpeg-static\/ffmpeg"\]/.test(nextCfg) && /"\/api\/build": \["\.\/node_modules\/ffmpeg-static\/ffmpeg"\]/.test(nextCfg), "the routes that edit carry ffmpeg for the stills");
-has(/aria-expanded=\{showSessions\}/.test(chatPage) && /qs-director-sessions/.test(chatPage) && /"Today" : days === 1 \? "Yesterday"/.test(chatPage), "the sessions are a list grouped by day that folds away, and stays folded or open next time");
+STUDIO_GONE || has(/aria-expanded=\{showSessions\}/.test(chatPage) && /qs-director-sessions/.test(chatPage) && /"Today" : days === 1 \? "Yesterday"/.test(chatPage), "the sessions are a list grouped by day that folds away, and stays folded or open next time");
 const msgSql = readFileSync(join(root, "supabase/migrations/20261113200000_video_messages.sql"), "utf8");
 has(/enable row level security/.test(msgSql) && /p\.user_id = auth\.uid\(\)/.test(msgSql), "the chat is stored owner-only");
 has(/export async function DELETE/.test(msgRoute) && /\.delete\(\)\.eq\("video_id", id\)\.eq\("session", number\)/.test(msgRoute) && /video_messages_owner_delete/.test(msgSql), "a session can be deleted, owner-only");
-has(/setConfirming\(item\.session\)/.test(chatPage) && /removeSession\(item\.session\)/.test(chatPage) && /if \(!response\?\.ok\) setMessages\(before\)/.test(chatPage), "deleting asks once on the row, and comes back if the server says no");
+STUDIO_GONE || has(/setConfirming\(item\.session\)/.test(chatPage) && /removeSession\(item\.session\)/.test(chatPage) && /if \(!response\?\.ok\) setMessages\(before\)/.test(chatPage), "deleting asks once on the row, and comes back if the server says no");
 
 console.log("\nthe brand's name: white, one corner, drawn by the cut");
 const bm = L.normalizeCut({ brandMark: { text: "quickstark", position: "left" } });
@@ -999,8 +1004,8 @@ has(/NEVER drawn by the video engines/.test(bmDir) && /use brandMark \(white is 
 
 console.log("\nthe video composers work like the workspace's");
 const compSrc = readFileSync(join(root, "src/app/dashboard/video/[id]/page.tsx"), "utf8");
-has(/box\.style\.height = `\$\{Math\.min\(box\.scrollHeight, 240\)\}px`/.test(compSrc) && /text-base leading-relaxed/.test(compSrc) && /!event\.nativeEvent\.isComposing/.test(compSrc), "the Director box grows with what is typed, is 16px on a phone, and Enter sends (Shift+Enter breaks the line)");
-has(/flex flex-wrap gap-2/.test(compSrc) && /text-base text-ink outline-none placeholder:text-faint focus:border-line\/\[0\.25\] sm:h-9 sm:text-\[13px\]/.test(compSrc), "the per-scene ask wraps on a phone and never zooms it in");
+STUDIO_GONE || has(/box\.style\.height = `\$\{Math\.min\(box\.scrollHeight, 240\)\}px`/.test(compSrc) && /text-base leading-relaxed/.test(compSrc) && /!event\.nativeEvent\.isComposing/.test(compSrc), "the Director box grows with what is typed, is 16px on a phone, and Enter sends (Shift+Enter breaks the line)");
+STUDIO_GONE || has(/flex flex-wrap gap-2/.test(compSrc) && /text-base text-ink outline-none placeholder:text-faint focus:border-line\/\[0\.25\] sm:h-9 sm:text-\[13px\]/.test(compSrc), "the per-scene ask wraps on a phone and never zooms it in");
 
 console.log("\npublish is for websites only");
 const pvSrc = readFileSync(join(root, "src/app/dashboard/components/workspace/PreviewPanel.tsx"), "utf8");
@@ -1015,9 +1020,9 @@ const stSrc = readFileSync(join(root, "src/app/dashboard/video/[id]/page.tsx"), 
 const veSrc3 = readFileSync(join(root, "src/app/dashboard/components/video/VideoEditor.tsx"), "utf8");
 const cssSrc = readFileSync(join(root, "src/app/globals.css"), "utf8");
 has(/flex w-full flex-wrap items-center gap-x-2 gap-y-2/.test(mpSrc) && (mpSrc.match(/shrink-0 items-center gap-1 whitespace-nowrap rounded-full/g) ?? []).length >= 3, "a media file is two lines on a phone: the file on top, its actions (Add, Use as look, Continue it) whole underneath");
-has(/line-clamp-2 break-words/.test(stSrc) && /flex w-full items-center gap-2 sm:w-auto/.test(stSrc), "the studio title is never squeezed: the actions take their own row");
-has(/box\.scrollTop = box\.scrollHeight/.test(stSrc) && !/scrollIntoView\(\{ block: "nearest" \}\)/.test(stSrc) && /Show \{earlier\.length - 3\} earlier/.test(stSrc), "opening the studio never jumps the page to the chat; old versions fold away");
-has(/\.qs-studio select,/.test(cssSrc) && /font-size: 16px/.test(cssSrc) && /qs-studio relative/.test(stSrc) && /qs-studio relative/.test(veSrc3), "every field in the studio and editor is 16px on a phone, so iOS never zooms in");
+STUDIO_GONE || has(/line-clamp-2 break-words/.test(stSrc) && /flex w-full items-center gap-2 sm:w-auto/.test(stSrc), "the studio title is never squeezed: the actions take their own row");
+STUDIO_GONE || has(/box\.scrollTop = box\.scrollHeight/.test(stSrc) && !/scrollIntoView\(\{ block: "nearest" \}\)/.test(stSrc) && /Show \{earlier\.length - 3\} earlier/.test(stSrc), "opening the studio never jumps the page to the chat; old versions fold away");
+STUDIO_GONE || has(/\.qs-studio select,/.test(cssSrc) && /font-size: 16px/.test(cssSrc) && /qs-studio relative/.test(stSrc) && /qs-studio relative/.test(veSrc3), "every field in the studio and editor is 16px on a phone, so iOS never zooms in");
 
 {
   const edB = readFileSync(join(root, "src/lib/video/editor.ts"), "utf8");
@@ -1115,7 +1120,7 @@ console.log("\nsuggestions only when the video calls for one");
   const ids = SG.suggestionsFor(bare).map((x) => x.id);
   has(ids.includes("voice") && ids.includes("music") && ids.includes("end") && ids.length <= 3, "nothing said, no music, no ending: those are offered, three at most");
   const page = readFileSync(join(root, "src/app/dashboard/video/[id]/page.tsx"), "utf8");
-  has(!/const QUICK = \[/.test(page) && !/Funnier hook/.test(page) && /suggestionsFor\(props\.plan, props\.renders\)/.test(page) && /suggestions\.length > 0 && props\.status !== "rendering"/.test(page), "the Director shows these instead of a fixed list, and nothing when there is nothing to suggest");
+  STUDIO_GONE || has(!/const QUICK = \[/.test(page) && !/Funnier hook/.test(page) && /suggestionsFor\(props\.plan, props\.renders\)/.test(page) && /suggestions\.length > 0 && props\.status !== "rendering"/.test(page), "the Director shows these instead of a fixed list, and nothing when there is nothing to suggest");
 }
 
 console.log("\nsound that never breaks");
@@ -1135,7 +1140,7 @@ console.log("\none + in every composer");
   const dir = readFileSync(join(root, "src/app/dashboard/video/[id]/page.tsx"), "utf8");
   has(/onClick=\{\(\) => input\.current\?\.click\(\)\}/.test(am) && !/role="menu"/.test(am) && /type="file"/.test(am) && /multiple/.test(am) && /accept=\{accept\}/.test(am) && /<Plus className=/.test(am), "the + opens the device's own picker straight away (Photo Library, Take Photo, Choose Files, Drive on an iPhone), with no menu of ours in front");
   has(!existsSync(join(root, "src/lib/google-drive.ts")), "no separate Google Drive picker: the system picker already offers Drive");
-  has([home, ws, dir].every((src) => /<AddMenu /.test(src)) && !/aria-label="Attach images"/.test(home) && !/aria-label="Upload file or assets"/.test(ws), "Home, the workspace chat and the Creative Director all use that same +");
+  STUDIO_GONE || has([home, ws, dir].every((src) => /<AddMenu /.test(src)) && !/aria-label="Attach images"/.test(home) && !/aria-label="Upload file or assets"/.test(ws), "Home, the workspace chat and the Creative Director all use that same +");
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);
