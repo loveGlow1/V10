@@ -107,6 +107,14 @@ A stopped box keeps its disk, models and port address; only storage is billed.
   of the rest; the app's board shows it per scene. Reading it never counts as
   use, so an open board does not keep the box awake.
 
+## Restarting safely
+
+A restart (`systemctl restart qs-gpu`, an update) takes no new job, lets the
+one on the GPU finish and report, then restarts; waiting jobs are picked up
+again after. It waits up to 20 minutes (`GPU_DRAIN_SECONDS`), so the restart
+command can take that long. `sudo systemctl kill -s KILL qs-gpu` restarts at
+once and loses the job on the GPU.
+
 ## Notes
 
 - One job at a time. A picture waits behind a clip that is rendering, and a
