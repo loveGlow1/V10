@@ -193,7 +193,7 @@ export const PIPELINES: Record<PipelineId, Pipeline> = {
   },
   ugc_influencer: {
     id: "ugc_influencer",
-    label: "UGC AI Influencer",
+    label: "UGC Product / Influencer Video",
     blurb: "Creator-style social content with an AI creator",
     template: "Create a 30-second UGC-style video of an AI creator (woman, 25\u201334, upbeat) recommending [PRODUCT] to [TARGET AUDIENCE], filmed selfie-style in a bedroom, for TikTok, Reels and Shorts.\nIt should feel authentic and unscripted \u2014 like a real person sharing something they love.\nTimeline:\n\u2022 0\u20132 sec: Hook to camera \u2014 \"[HOOK LINE]\"\n\u2022 2\u201310 sec: Her honest problem before [PRODUCT]\n\u2022 10\u201320 sec: Holding and using [PRODUCT], showing [KEY FEATURE] up close\n\u2022 20\u201326 sec: The result she noticed: \"[BENEFIT]\"\n\u2022 26\u201330 sec: Casual CTA \u2014 \"[CTA]\"\nVisual style: handheld phone footage, natural window light, quick jump cuts, bold burned-in captions for every line.\nKeep the creator's face, outfit and voice identical in every shot, and the product's packaging and logo exactly as in my reference. Mark the final frame \"AI-generated \u00b7 Ad\".\nAvoid looking like a polished ad, fake reactions, warped hands, altered branding and imitating any real influencer.",
     icon: "Smartphone",
