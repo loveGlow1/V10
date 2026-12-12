@@ -626,7 +626,7 @@ export default function DashboardPage() {
               fit a 320px phone without scrolling. The
               top padding is room for the New badge, which sits over its
               pill's edge there. */}
-          <div className="relative z-40 flex items-end justify-between gap-1.5 overflow-x-auto px-0 pb-3 pt-3.5 [scrollbar-width:none] md:gap-1.5 md:px-3.5 md:pb-0 md:pt-0 [&::-webkit-scrollbar]:hidden">
+          <div className="relative z-40 flex items-end justify-between gap-1.5 overflow-x-auto px-0 pb-3 pt-3.5 [scrollbar-width:none] md:justify-start md:gap-1.5 md:px-3.5 md:pb-0 md:pt-0 [&::-webkit-scrollbar]:hidden">
             {categoryTabs.map((tab) => {
               const Icon = tab.icon;
               const PhoneIcon = tab.phone;
@@ -646,18 +646,19 @@ export default function DashboardPage() {
                   aria-pressed={active}
                   aria-disabled={soon || undefined}
                   title={soon ? `${CATEGORY_LABEL[tab.id]} — coming soon` : undefined}
-                  /* Emergent's tab strip: rounded-top tabs standing on the
-                     box, the selected one a shade lighter. */
+                  /* The tab strip: equal rounded-top tabs in a row from the
+                     left, standing on the box — dark, the selected one a
+                     shade lighter with white type and icon. */
                   aria-label={CATEGORY_LABEL[tab.id]}
-                  className={`qs-pill relative flex h-8 min-w-[48px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-[14px] font-normal tracking-tight transition-colors md:h-auto md:min-w-0 md:justify-start md:gap-1.5 md:font-medium md:tracking-normal md:rounded-b-none md:rounded-t-[12px] md:border-0 md:px-4 md:py-2.5 md:text-sm ${
+                  className={`qs-pill relative flex h-8 min-w-[48px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-[14px] font-normal tracking-tight transition-colors md:h-10 md:min-w-[128px] md:gap-2 md:rounded-b-none md:rounded-t-[12px] md:border-0 md:px-5 md:text-[15px] md:tracking-normal ${
                     active
-                      ? "border-line/[0.16] bg-layer/[0.05] text-ink md:bg-layer/[0.13] md:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
-                      : "border-transparent bg-layer/[0.09] text-muted hover:bg-layer/[0.07] hover:text-soft md:bg-layer/[0.045]"
+                      ? "border-line/[0.16] bg-layer/[0.05] text-ink md:bg-[#26262c] md:font-semibold md:text-white"
+                      : "border-transparent bg-layer/[0.09] text-muted hover:bg-layer/[0.07] hover:text-soft md:bg-[#18181c] md:font-medium md:text-[#8a8a93] md:hover:bg-[#1f1f24] md:hover:text-[#b4b4bc]"
                   } ${soon ? "cursor-not-allowed opacity-80 hover:bg-layer/[0.09] hover:text-muted md:hover:bg-layer/[0.045]" : ""}`}
                 >
                   {/* Thin and a size down on a phone, as Emergent draws them. */}
                   <PhoneIcon className={`h-[17px] w-[17px] shrink-0 md:hidden ${active ? "text-ink" : "text-muted"}`} strokeWidth={1.5} />
-                  <Icon className={`hidden h-4 w-4 shrink-0 md:block ${active ? "text-ink" : "text-muted"}`} strokeWidth={1.75} />
+                  <Icon className={`hidden h-[18px] w-[18px] shrink-0 md:block ${active ? "md:text-white" : "md:text-[#8a8a93]"}`} strokeWidth={active ? 2 : 1.75} />
                   {/* A phone names only the selected tab — a coming-soon tab
                       too is its icon there, under its Soon badge, which is
                       what lets all five fit the box's width. Its name is in

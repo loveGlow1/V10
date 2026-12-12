@@ -28,7 +28,7 @@ export function isCategory(value: unknown): value is Category {
 }
 
 export const CATEGORY_LABEL: Record<Category, string> = {
-  web_app: "Web App",
+  web_app: "Web app",
   website: "Website",
   fliers: "Flyers",
   video: "Video",
