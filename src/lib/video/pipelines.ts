@@ -359,10 +359,10 @@ for (const pipeline of Object.values(PIPELINES)) {
 }
 
 /** The grid order on the studio's first screen: ten cards, then Photo → Video. */
-/* The types a new video can be: UGC and Cinematic. The other pipelines stay
-   defined so videos already made with them still open, play and render; they
-   are only no longer offered for a new one. */
-export const OFFERED: PipelineId[] = ["ugc_influencer", "cinematic_short"];
+/* The one type a new video can be: UGC, so the studio does that one thing
+   best. The other pipelines stay defined so videos already made with them
+   still open, play and render; they are only no longer offered for a new one. */
+export const OFFERED: PipelineId[] = ["ugc_influencer"];
 export const isOffered = (value: unknown): value is PipelineId => isPipelineId(value) && OFFERED.includes(value);
 
 export const GRID: PipelineId[] = OFFERED;
