@@ -160,7 +160,10 @@ export const ENGINES: Record<ClipEngine, EngineSpec> = {
     durations: [4, 5, 6, 8, 10],
     textAspects: ALL,
     imageToVideo: true,
-    configured: gpu,
+    /* Off unless GPU_ENABLE_LTX=1: on the box it made black or striped
+       clips instead of footage, and as Wan's fallback it filled a video with
+       them. A scene Wan cannot make now fails with its reason instead. */
+    configured: (env) => gpu(env) && env.GPU_ENABLE_LTX === "1",
   },
 };
 
