@@ -9,7 +9,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Box, ChevronDown, ChevronLeft, ChevronRight, Clapperboard, Film, Image as ImageIcon, Lightbulb, Megaphone, Play, Popcorn, Scissors, Smartphone, Sparkles, UserRound, type LucideIcon } from "lucide-react";
+import { Box, ChevronLeft, ChevronRight, Clapperboard, Film, Image as ImageIcon, Lightbulb, Megaphone, Play, Popcorn, Scissors, Smartphone, Sparkles, UserRound, type LucideIcon } from "lucide-react";
 
 import { GRID, PIPELINES, type PipelineId } from "@/lib/video/pipelines";
 
@@ -44,8 +44,6 @@ export default function VideoTypeGrid({
   onConsent: (value: boolean) => void;
 }) {
   const pipeline = selected ? PIPELINES[selected] : null;
-  /* Settings start folded: the defaults are good, and the summary line shows them. */
-  const [open, setOpen] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ left: false, right: false });
   const measure = useCallback(() => {
@@ -136,69 +134,17 @@ export default function VideoTypeGrid({
 
       {pipeline && selected && (
         <div className="mt-4 overflow-hidden rounded-[18px] border border-line/[0.08] bg-gradient-to-b from-layer/[0.05] to-layer/[0.015] shadow-[0_10px_30px_rgba(0,0,0,0.25)]">
-          {/* The header is the toggle. Closed, it still says what will be
-              made — every setting in one line — so the defaults are never a
-              secret; open, it is the place to change them. */}
-          <button
-            type="button"
-            onClick={() => setOpen((v) => !v)}
-            aria-expanded={open}
-            className="flex w-full items-center gap-3 px-3.5 py-3 text-left transition-colors hover:bg-layer/[0.03]"
-          >
+          {/* The chosen type, as a card: its picture, name and what it makes.
+              Its settings are not asked here — the defaults are used, and
+              anything else is said in the brief. */}
+          <div className="flex w-full items-center gap-3 px-3.5 py-3 text-left">
             <span className="relative h-9 w-[58px] shrink-0 overflow-hidden rounded-[8px] bg-layer/[0.06]">
               <Image src={`/video-types/${selected}.jpg`} alt="" fill sizes="58px" className="object-cover" />
             </span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[13.5px] font-medium text-ink">{pipeline.label}</span>
-              <span className="block truncate text-[12px] text-muted">
-                {open ? pipeline.blurb : pipeline.questions.map((q) => answers[q.id] ?? q.initial ?? q.options[0]).join(" · ")}
-              </span>
+              <span className="block truncate text-[12px] text-muted">{pipeline.blurb}</span>
             </span>
-            <span className="hidden shrink-0 text-[12px] text-muted sm:block">{open ? "Done" : "Customize"}</span>
-            <ChevronDown className={`h-4 w-4 shrink-0 text-muted transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
-          </button>
-
-          <div className={`grid transition-[grid-template-rows] duration-300 ease-out ${open ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}>
-            <div className="min-h-0 overflow-hidden">
-              <div className="space-y-3.5 border-t border-line/[0.06] px-3.5 pb-4 pt-3.5">
-                {pipeline.questions.map((question) => {
-                  const value = answers[question.id] ?? question.initial ?? question.options[0];
-                  return (
-                    <div key={question.id} className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
-                      <span className="shrink-0 whitespace-nowrap text-[11.5px] font-medium uppercase tracking-[0.06em] text-muted sm:w-[124px]">{question.label}</span>
-                      {/* A segmented control: one track, the choice lifted out of it. */}
-                      <div role="radiogroup" aria-label={question.label} className="flex max-w-full gap-0.5 overflow-x-auto rounded-full bg-layer/[0.05] p-[3px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                        {question.options.map((option) => {
-                          const chosen = value === option;
-                          return (
-                            <button
-                              key={option}
-                              type="button"
-                              role="radio"
-                              aria-checked={chosen}
-                              onClick={() => onAnswer(question.id, option)}
-                              className={`h-7 shrink-0 whitespace-nowrap rounded-full px-3 text-[12.5px] transition-all ${
-                                chosen ? "bg-white font-medium text-[#111113] shadow-sm" : "text-soft hover:bg-layer/[0.06] hover:text-ink"
-                              }`}
-                            >
-                              {option}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                })}
-                {pipeline.needsReference && (
-                  <p className="flex items-center gap-2 text-[12px] text-muted">
-                    <ImageIcon className="h-3.5 w-3.5 shrink-0" />
-                    {pipeline.needsReference === "clips"
-                    ? "Attach your clips here (the paperclip), or upload them in the studio — they're stitched in the order you add them."
-                    : `Add ${pipeline.needsReference === "product" ? "product images" : pipeline.needsReference === "person" ? "photos or video of yourself" : "your photo"} in the studio, before the plan is made.`}
-                  </p>
-                )}
-              </div>
-            </div>
           </div>
 
           {/* Never folded away: a clone cannot be sent without it. */}
