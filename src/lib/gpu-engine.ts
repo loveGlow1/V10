@@ -253,15 +253,18 @@ export async function gpuSpeak(input: { text: string; voiceId: string }): Promis
       method: "POST",
       headers: { "Content-Type": "application/json", ...auth() },
       body: JSON.stringify({ text: input.text.slice(0, 3000), voice, speed: 1 }),
-      signal: AbortSignal.timeout(45000),
+      /* A video's lines arrive together and the box voices them one at a
+         time (after loading the model, on a fresh start), so the last one
+         can wait a while; the render route has five minutes. */
+      signal: AbortSignal.timeout(150000),
       cache: "no-store",
     });
     if (!response.ok) return { ok: false, error: refusal("voice line", response, (await response.json().catch(() => null)) as { detail?: unknown } | null) };
     const audio = Buffer.from(await response.arrayBuffer());
     if (audio.length > 0 && (response.headers.get("content-type") ?? "").includes("audio")) return { ok: true, audio };
     return { ok: false, error: "The GPU engine answered the voice line without audio." };
-  } catch {
-    return { ok: false, error: "Could not reach the GPU engine for the voice." };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error && e.name === "TimeoutError" ? "The GPU engine took too long to voice this line." : "Could not reach the GPU engine for the voice." };
   }
 }
 
