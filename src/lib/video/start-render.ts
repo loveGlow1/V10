@@ -100,7 +100,10 @@ export async function startRender(
 
   const { data: existing } = await supabase.from("video_renders").select("id, scene, engine, status").eq("video_id", id).eq("version", version);
   if (body.retryFailed === true) {
-    const failed = new Set((existing ?? []).filter((r) => r.status === "failed").map((r) => `${r.engine}:${r.scene}`));
+    /* Only what failed and was not made since: a voice line that failed once
+       and then landed is not made a third time. */
+    const madeSince = new Set((existing ?? []).filter((r) => r.status !== "failed").map((r) => `${r.engine}:${r.scene}`));
+    const failed = new Set((existing ?? []).filter((r) => r.status === "failed" && !madeSince.has(`${r.engine}:${r.scene}`)).map((r) => `${r.engine}:${r.scene}`));
     jobs = jobs.filter((job) => failed.has(`${engineOf(job.kind)}:${job.n}`));
     /* fal's jobs (lip sync, avatar, music) are restarted by the production
        line once their inputs are in; the final compose is always redone so

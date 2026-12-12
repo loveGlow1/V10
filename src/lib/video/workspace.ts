@@ -31,6 +31,7 @@ import { recordMessage } from "@/lib/thread-server";
 import { falToken, verifyFalToken } from "./fal";
 import { editVideo, setSound } from "./apply-edit";
 import { soundCommand } from "./sound";
+import { wantsNarration } from "./director";
 import { planVideo } from "./plan-video";
 import { startRender } from "./start-render";
 
@@ -42,6 +43,22 @@ export const verifyBoardToken = (videoId: string, token: unknown) => verifyFalTo
 
 /* A message that only asks for the current plan to be rendered. */
 const RENDER_ONLY = /^(please\s+)?(render|generate|make|create|produce)(\s+(it|this|the video|the clips|now|again|it now|it again))*[.!]?$/i;
+
+/* A message asking to make again what failed: "try again", "retry", "fix it",
+   "the voice is missing", "redo the music". Pure. */
+export function asksRetry(text: string): boolean {
+  const t = text.trim().toLowerCase();
+  return /\b(try (it |that |this )?again|retry|re-?try|redo (it|the failed|what failed|the voice\w*|the music|the lip ?sync)|fix (it|this|the voice\w*|the music|the lip ?sync|the sound)|(voice[\s-]?over|voice|music|sound|lip ?sync)\b[^.!?]{0,20}\b(missing|failed|red|not working|isn'?t there|didn'?t work)|missing (voice\w*|music|sound))\b/.test(t);
+}
+
+/* What failed in a version and was not made since — "engine:scene" keys —
+   so a retry sends exactly those jobs. */
+export async function failedPieces(client: SupabaseClient, videoId: string, version: number): Promise<Set<string>> {
+  const { data } = await client.from("video_renders").select("scene, engine, status").eq("video_id", videoId).eq("version", version);
+  const rows = (data ?? []) as { scene: number | null; engine: string; status: string }[];
+  const made = new Set(rows.filter((r) => r.status !== "failed").map((r) => `${r.engine}:${r.scene}`));
+  return new Set(rows.filter((r) => r.status === "failed" && r.engine !== "compose" && r.engine !== "part" && !made.has(`${r.engine}:${r.scene}`)).map((r) => `${r.engine}:${r.scene}`));
+}
 
 async function balanceOf(client: SupabaseClient, userId: string): Promise<string> {
   const balance = await currentBalance(client, userId).catch(() => null);
@@ -85,6 +102,12 @@ export async function startVideoTurn(input: {
   /* "Render it" on a plan that is already made: send it to render as it is,
      without planning it again (and charging for a plan nobody asked for). */
   const renderOnly = !first && RENDER_ONLY.test(prompt.trim());
+  /* "Try again", or "add the voice-over" on a video whose voice lines failed:
+     make again only what failed — no model is asked, nothing that worked is
+     made twice — and cut the video again with it. */
+  const failed = first ? new Set<string>() : await failedPieces(writer, video.id, video.current_version);
+  const voiceFailed = [...failed].some((key) => key.startsWith("voice:"));
+  const retry = failed.size > 0 && (asksRetry(prompt) || (voiceFailed && wantsNarration(prompt)));
   after(async () => {
     const finish = async (ok: boolean, body: string) => {
       await writer.from("projects").update({ status: ok ? "Built" : "Failed", last_build_at: new Date().toISOString() }).eq("id", project.id);
@@ -100,6 +123,19 @@ export async function startVideoTurn(input: {
         });
       }
     };
+
+    if (retry) {
+      const rendered = await startRender(writer, userId, video.id, { retryFailed: true }, origin);
+      const body = (await rendered.json().catch(() => null)) as { error?: string } | null;
+      const what = describeFailed(failed);
+      await finish(
+        rendered.ok,
+        rendered.ok
+          ? `Making ${what} again — everything else is kept as it is. The video is cut again with ${failed.size === 1 ? "it" : "them"} as soon as ${failed.size === 1 ? "it lands" : "they land"}, usually a minute or two.`
+          : `Could not start ${what} again: ${(body?.error ?? "try again in a moment").replace(/\.+$/, "")}.`,
+      );
+      return;
+    }
 
     let plan: { version?: number; plan?: { scenes?: unknown[]; target?: number }; error?: string } | null;
     if (renderOnly) {
@@ -152,10 +188,27 @@ export async function startVideoTurn(input: {
     ok: true,
     message: first
       ? "Planning your video, then generating every scene…"
-      : renderOnly
+      : retry
+        ? `Trying ${describeFailed(failed)} again…`
+        : renderOnly
         ? "Generating this version…"
         : "Working on that change…",
   };
+}
+
+/* "the 7 voice lines and the music", from failed "engine:scene" keys. Pure. */
+export function describeFailed(failed: Set<string>): string {
+  const count = (engine: string) => [...failed].filter((key) => key.startsWith(`${engine}:`)).length;
+  const parts: string[] = [];
+  const scenes = count("video");
+  const voices = count("voice");
+  const lips = count("avatar");
+  if (scenes) parts.push(scenes === 1 ? "the scene that failed" : `the ${scenes} scenes that failed`);
+  if (voices) parts.push(voices === 1 ? "the voice line" : `the ${voices} voice lines`);
+  if (lips) parts.push(lips === 1 ? "the lip sync" : `the ${lips} lip-sync shots`);
+  if (count("music")) parts.push("the music");
+  if (!parts.length) return "what failed";
+  return parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
 }
 
 /* ── The preview document ─────────────────────────────────────────────── */
@@ -299,6 +352,7 @@ h2{margin:6px 0 10px;font-size:13px;color:var(--mute);font-weight:600;letter-spa
   function gpuUp(){return!state||!state.gpu||state.gpu.power==='ready'}
   function wake(){if(waking&&Date.now()-waking<60000)return;waking=Date.now();try{parent.postMessage({source:'quickstark-preview',state:'ask',detail:{wake:true}},'*')}catch(x){}setTimeout(load,3000)}
   function generate(){asking=Date.now();$('go').disabled=true;$('go').textContent='Starting\\u2026';try{parent.postMessage({source:'quickstark-preview',state:'ask',detail:{generate:true}},'*')}catch(x){}setTimeout(load,2500)}
+  function retry(){asking=Date.now();try{parent.postMessage({source:'quickstark-preview',state:'ask',detail:{retry:true}},'*')}catch(x){}setTimeout(load,2500)}
   $('go').addEventListener('click',function(){
     if(asking&&Date.now()-asking<120000)return;
     if(!gpuUp()&&state.gpu.wakeable){pending=true;wake();$('go').disabled=true;$('go').textContent='Waking the GPU\\u2026';return}
@@ -306,8 +360,8 @@ h2{margin:6px 0 10px;font-size:13px;color:var(--mute);font-weight:600;letter-spa
   });
   $('retry').addEventListener('click',function(){
     if(asking&&Date.now()-asking<120000)return;
-    if(!gpuUp()&&state.gpu.wakeable){pending=true;wake();$('retry').disabled=true;$('retry').textContent='Waking the GPU \\u2014 it retries by itself';return}
-    $('retry').disabled=true;$('retry').textContent='Starting\\u2026';generate();
+    if(!gpuUp()&&state.gpu.wakeable){pending='retry';wake();$('retry').disabled=true;$('retry').textContent='Waking the GPU \\u2014 it retries by itself';return}
+    $('retry').disabled=true;$('retry').textContent='Starting\\u2026';retry();
   });
   $('wake').addEventListener('click',function(){$('wake').disabled=true;$('wake').textContent='Waking\\u2026';wake()});
   function paintGpu(){
@@ -317,7 +371,7 @@ h2{margin:6px 0 10px;font-size:13px;color:var(--mute);font-weight:600;letter-spa
     $('gputext').textContent=p==='ready'?'GPU ready':p==='stopped'?'GPU asleep':'GPU waking up \\u2014 about 5\\u201310 min';
     $('wake').hidden=!(p==='stopped'&&g.wakeable);if(p!=='stopped'){$('wake').disabled=false;$('wake').textContent='Wake'}
     if(p==='ready')waking=0;
-    if(pending&&p==='ready'){pending=false;generate()}
+    if(pending&&p==='ready'){var again=pending==='retry';pending=false;again?retry():generate()}
     if(pending){$('go').disabled=true;$('go').textContent='Waking the GPU \\u2014 filming starts by itself';$('readyline').textContent='Keep this page open: as soon as the GPU is up (about 5\\u201310 minutes), your scenes start filming on it.'}
   }
   var asked=null,askedAt=0;
@@ -341,6 +395,8 @@ h2{margin:6px 0 10px;font-size:13px;color:var(--mute);font-weight:600;letter-spa
   function rows(n){return(state.renders||[]).filter(function(x){return x.scene===n&&(x.engine==='video'||x.engine==='avatar')})}
   function media(n,engine){var r=(state.renders||[]).find(function(x){return x.scene===n&&x.engine===engine&&x.status==='done'&&x.url});return r?r.url:null}
   function job(n){var rs=rows(n);if(!rs.length)return'';if(rs.some(function(x){return x.status==='done'}))return'done';if(rs.some(function(x){return x.status==='failed'})&&!rs.some(function(x){return x.status==='running'}))return'fail';return'run'}
+  /* Voice lines, lip sync and music that failed and were not made since: they can be tried again even once the cut exists. */
+  function linesFailed(){var R=state.renders||[];return R.filter(function(r){return r.status==='failed'&&(r.engine==='voice'||r.engine==='avatar'||r.engine==='music')&&!R.some(function(x){return x.engine===r.engine&&x.scene===r.scene&&(x.status==='done'||x.status==='running'||x.status==='queued')})}).length}
   function running(n){return rows(n).filter(function(x){return x.status==='running'||x.status==='queued'}).sort(function(a,b){return a.created_at<b.created_at?1:-1})[0]||null}
   /* An estimate, never 100 until the clip is in: elapsed over the model's usual time, eased. */
   /* Where a waiting job stands, in words: its place in the GPU's line, or the scene it continues from. */
@@ -437,9 +493,10 @@ h2{margin:6px 0 10px;font-size:13px;color:var(--mute);font-weight:600;letter-spa
     var note=filming?'Each scene appears here the moment it\\u2019s made. You can leave this page \\u2014 the finished video will be in the chat.'
       :failed&&!done?'You haven\\u2019t been charged for the scenes. Ask in the chat to try again in a little while.'
       :failed?(failed===1?'One scene':failed+' scenes')+' couldn\\u2019t be made \\u2014 ask in the chat to try '+(failed===1?'it':'them')+' again.':'';
-    var why=!filming&&!state.final&&failed?reasons():[];
+    var lf=linesFailed();
+    var why=!filming&&((!state.final&&failed)||lf)?reasons():[];
     $('why').hidden=!why.length;
-    if(why.length){$('whytitle').textContent=done?'Some scenes couldn\\u2019t be made':'Why this video couldn\\u2019t be generated';var wl=why.join('');if($('whylist').getAttribute('data-k')!==wl){$('whylist').innerHTML=wl;$('whylist').setAttribute('data-k',wl)}
+    if(why.length){$('whytitle').textContent=!failed&&lf?'Some sound couldn\\u2019t be made':done?'Some scenes couldn\\u2019t be made':'Why this video couldn\\u2019t be generated';var wl=why.join('');if($('whylist').getAttribute('data-k')!==wl){$('whylist').innerHTML=wl;$('whylist').setAttribute('data-k',wl)}
       if(!pending&&(!asking||Date.now()-asking>120000)){$('retry').disabled=false;$('retry').innerHTML='&#8635; Try again'}
       note=failed&&!done?'Nothing was charged for the scenes that failed.':note}
     $('note').textContent=note;$('note').hidden=!note;

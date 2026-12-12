@@ -91,6 +91,11 @@ function refusal(what: string, response: Response, json: { detail?: unknown } | 
   const ray = response.headers.get("cf-ray");
   const server = (response.headers.get("server") ?? "").slice(0, 40);
   const html = (response.headers.get("content-type") ?? "").includes("html");
+  /* 502/503/504/530 from Cloudflare: nothing answered behind the tunnel — the
+     box is off, restarting or hung — not a refusal by a gateway. */
+  if ((ray || /cloudflare/i.test(server)) && [502, 503, 504, 521, 522, 523, 524, 530].includes(response.status)) {
+    return `The GPU box didn't answer the ${what} — it is off, restarting or stuck (${response.status}). Press Try again once it's back up.`;
+  }
   if (ray || html || /cloudflare|pomerium|envoy/i.test(server)) {
     return `Brev's gateway blocked the ${what} before it reached the GPU server (${response.status}${server ? `, ${server}` : ""}${ray ? `, ray ${ray}` : ""}).`;
   }

@@ -644,7 +644,7 @@ export default function PreviewPanel({
     if (!project?.id || project.intent !== "video") return;
     const projectId = project.id;
     function onMessage(event: MessageEvent) {
-      const data = event.data as { source?: string; state?: string; detail?: { sound?: unknown; generate?: unknown; wake?: unknown } } | null;
+      const data = event.data as { source?: string; state?: string; detail?: { sound?: unknown; generate?: unknown; wake?: unknown; retry?: unknown } } | null;
       if (!data || data.source !== "quickstark-preview") return;
       if (event.source !== frameRef.current?.contentWindow) return;
       if (data.state !== "ask") return;
@@ -656,6 +656,12 @@ export default function PreviewPanel({
       /* The board's Generate button: a fixed message, which renders the plan as it is. */
       if (data.detail?.generate === true) {
         askChat({ projectId, texts: ["Generate it"] });
+        return;
+      }
+      /* The board's Try again: makes again only what failed — a scene, a voice
+         line, the lip sync or the music — and cuts the video again. */
+      if (data.detail?.retry === true) {
+        askChat({ projectId, texts: ["Try again"] });
         return;
       }
       if (isSound(data.detail?.sound)) askChat({ projectId, texts: [SOUND_COMMANDS[data.detail.sound]] });
