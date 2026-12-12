@@ -7,7 +7,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Loader2, Plus, Popcorn, Scissors } from "lucide-react";
+import { ArrowLeft, Loader2, Plus, Popcorn } from "lucide-react";
 
 import { PIPELINES, isPipelineId } from "@/lib/video/pipelines";
 
@@ -95,7 +95,7 @@ export default function VideosPage() {
           const status = STATUS[row.status] ?? { label: row.status, tone: "text-muted bg-layer/[0.06]" };
           return (
             <li key={row.id} className="flex items-center gap-2 rounded-[14px] border border-line/[0.08] bg-panel px-3 py-2.5 hover:border-line/[0.16]">
-              <Link href={row.project_id ? `/dashboard/project/${row.project_id}` : `/dashboard/video/${row.id}/edit`} className="flex min-w-0 flex-1 items-center gap-3">
+              <Link href={row.project_id ? `/dashboard/project/${row.project_id}` : "/dashboard"} className="flex min-w-0 flex-1 items-center gap-3">
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-layer/[0.06]">{Icon && <Icon className="h-4 w-4 text-soft" />}</span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[14px] text-ink">{row.title}</span>
@@ -105,13 +105,6 @@ export default function VideosPage() {
                     <span>v{row.current_version} · {new Date(row.updated_at).toLocaleDateString()}</span>
                   </span>
                 </span>
-              </Link>
-              <Link
-                href={`/dashboard/video/${row.id}/edit`}
-                title="Open the editor — media, timeline, text, transitions, filters, music and voice"
-                className="flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-accent/40 bg-accent/[0.08] px-3 text-[12.5px] font-medium text-accent hover:bg-accent/[0.14]"
-              >
-                <Scissors className="h-3.5 w-3.5" /> Editor
               </Link>
             </li>
           );
