@@ -79,6 +79,8 @@ Environment=HF_HUB_ENABLE_HF_TRANSFER=1
 ExecStart=$APP/.venv/bin/uvicorn server:app --host 0.0.0.0 --port 8000 --workers 1
 Restart=always
 RestartSec=5
+# A restart waits for the scene on the GPU to finish (server.py, drain).
+TimeoutStopSec=1260
 
 [Install]
 WantedBy=multi-user.target

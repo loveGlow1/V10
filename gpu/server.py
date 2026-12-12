@@ -547,7 +547,9 @@ def finish(job: dict, path=None, error: str = "") -> None:
     else:
         job.update(status="failed", error=error[:500])
     job["finished_at"] = time.time()
-    threading.Thread(target=notify, args=(dict(job),), daemon=True).start()
+    t = threading.Thread(target=notify, args=(dict(job),), daemon=True)
+    NOTIFYING.append(t)
+    t.start()
 
 
 # Fair turns: each video waits its turn, not behind another video's whole
@@ -576,10 +578,23 @@ def pick_fair():
     return JOBS[jid]
 
 
+# Graceful restart: on shutdown (systemctl restart/stop, an update) the box
+# takes no new job, lets the one on the GPU finish and report, then exits.
+# A half-made scene is never thrown away; the jobs still waiting are picked
+# up again when it comes back. GPU_DRAIN_SECONDS caps the wait (default 20
+# min); systemd's TimeoutStopSec must be at least as long (setup.sh sets it).
+DRAINING = threading.Event()
+DRAIN_SECONDS = float(os.environ.get("GPU_DRAIN_SECONDS", "1200"))
+NOTIFYING: list = []
+
+
 def worker() -> None:
     import queue as q
 
     while True:
+        if DRAINING.is_set():
+            time.sleep(1)
+            continue
         if not PENDING:
             PENDING.append(QUEUE.get())
             time.sleep(GATHER_SECONDS)  # let the rest of a render's scenes arrive
@@ -634,6 +649,20 @@ def sweeper() -> None:
 # ── HTTP ──────────────────────────────────────────────────────────────────
 
 app = FastAPI(title="QuickStark GPU engine")
+
+
+@app.on_event("shutdown")
+def drain() -> None:
+    DRAINING.set()
+    began = time.time()
+    if CURRENT["id"]:
+        log.info("shutting down: letting the job on the GPU finish first (up to %.0f min)", DRAIN_SECONDS / 60)
+    while CURRENT["id"] and time.time() - began < DRAIN_SECONDS:
+        time.sleep(2)
+    for t in NOTIFYING:  # the finished scenes' webhooks go out before the box does
+        t.join(timeout=30)
+    save_jobs()
+    log.info("drained in %.0fs", time.time() - began)
 
 
 def auth(authorization: str = Header(default="")) -> None:
