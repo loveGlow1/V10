@@ -27,7 +27,8 @@ installed by gpu/setup-audio.sh):
   acestep     ACE-Step v1 3.5B: instrumental music up to 4 minutes.
 Voice:
   kokoro    Kokoro-82M: voice-overs in English, Spanish, French, Portuguese and
-            Hindi. Runs on the CPU, so a voice line never waits behind a clip.
+            Hindi. Runs on the GPU beside the video model (it is tiny) and
+            outside the GPU lock, so a voice line never waits behind a clip.
 
 Idle stop: with BREV_API_KEY in qs-gpu.env, the box stops itself through
 Brev after GPU_IDLE_STOP_MINUTES (default 120) with no job and no call from the
@@ -326,6 +327,7 @@ def render_images(model: str, prompt: str, width: int, height: int, n: int, nega
 # Hindi, Portuguese.
 VOICE_LANGS = set("abefhp")
 _SPEECH: dict[str, object] = {}
+VOICE_DEVICE = os.environ.get("GPU_VOICE_DEVICE") or ("cuda" if torch.cuda.is_available() else "cpu")
 _SPEECH_LOCK = threading.Lock()
 
 
@@ -334,7 +336,9 @@ def speech_pipeline(lang: str):
 
     if lang not in _SPEECH:
         try:
-            _SPEECH[lang] = KPipeline(lang_code=lang, repo_id="hexgrad/Kokoro-82M", device="cpu")
+            # On the GPU (330 MB): on the CPU it starved whenever a large
+            # model was loading — every core busy — and no line finished.
+            _SPEECH[lang] = KPipeline(lang_code=lang, repo_id="hexgrad/Kokoro-82M", device=VOICE_DEVICE)
         except TypeError:  # an older kokoro without device/repo_id
             _SPEECH[lang] = KPipeline(lang_code=lang)
     return _SPEECH[lang]
