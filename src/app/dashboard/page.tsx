@@ -617,7 +617,7 @@ export default function DashboardPage() {
         </h1>
 
         {/* Tabs and composer share this column, so they stay aligned. */}
-        <div className={`relative w-[min(750px,calc(100vw-32px))] md:mt-7 md:w-[min(750px,calc(100vw-40px))] ${videoMode ? "mt-3" : "mt-14"}`} ref={popoverRef}>
+        <div className={`relative w-[min(750px,calc(100vw-32px))] md:mt-7 md:w-[min(690px,calc(100vw-40px))] ${videoMode ? "mt-3" : "mt-14"}`} ref={popoverRef}>
           {/* Target tabs. From md up they are fused to the canvas below them;
               on a phone they are a row of pills standing apart from it, only
               the selected one carrying its name. Both spread edge to edge —
@@ -650,7 +650,7 @@ export default function DashboardPage() {
                      width, standing on it — dark, the selected one a shade
                      lighter with white type and icon. */
                   aria-label={CATEGORY_LABEL[tab.id]}
-                  className={`qs-pill relative flex h-8 min-w-[48px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-[14px] font-normal tracking-tight transition-colors md:h-10 md:min-w-0 md:flex-1 md:gap-2 md:rounded-b-none md:rounded-t-[12px] md:border-0 md:px-5 md:text-[15px] md:tracking-normal ${
+                  className={`qs-pill relative flex h-8 min-w-[48px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-[14px] font-normal tracking-tight transition-colors md:h-9 md:min-w-0 md:flex-1 md:gap-2 md:rounded-b-none md:rounded-t-[11px] md:border-0 md:px-4 md:text-[14px] md:tracking-normal ${
                     active
                       ? "border-line/[0.16] bg-layer/[0.05] text-ink md:bg-[#26262c] md:font-semibold md:text-white"
                       : "border-transparent bg-layer/[0.09] text-muted hover:bg-layer/[0.07] hover:text-soft md:bg-[#18181c] md:font-medium md:text-[#8a8a93] md:hover:bg-[#1f1f24] md:hover:text-[#b4b4bc]"
@@ -658,7 +658,7 @@ export default function DashboardPage() {
                 >
                   {/* Thin and a size down on a phone, as Emergent draws them. */}
                   <PhoneIcon className={`h-[17px] w-[17px] shrink-0 md:hidden ${active ? "text-ink" : "text-muted"}`} strokeWidth={1.5} />
-                  <Icon className={`hidden h-[18px] w-[18px] shrink-0 md:block ${active ? "md:text-white" : "md:text-[#8a8a93]"}`} strokeWidth={active ? 2 : 1.75} />
+                  <Icon className={`hidden h-4 w-4 shrink-0 md:block ${active ? "md:text-white" : "md:text-[#8a8a93]"}`} strokeWidth={active ? 2 : 1.75} />
                   {/* A phone names only the selected tab — a coming-soon tab
                       too is its icon there, under its Soon badge, which is
                       what lets all five fit the box's width. Its name is in
@@ -684,7 +684,7 @@ export default function DashboardPage() {
             <div aria-hidden className="qs-edge-glow rounded-[26px] md:rounded-[14px]" />
 
             {/* Inner Graphite Glass Box matching #26252A */}
-            <div {...fileDrop.zone} className="qs-composer relative z-30 flex min-h-[154px] w-full flex-col justify-between overflow-hidden rounded-[26px] border-[1.5px] border-line/[0.11] bg-sunken bg-clip-padding p-3.5 sm:p-[18px] md:min-h-[159px] md:rounded-[14px] md:border-[3px] md:border-line/[0.1] md:bg-panel md:bg-clip-border">
+            <div {...fileDrop.zone} className="qs-composer relative z-30 flex min-h-[154px] w-full flex-col justify-between overflow-hidden rounded-[26px] border-[1.5px] border-line/[0.11] bg-sunken bg-clip-padding p-3.5 sm:p-3.5 md:min-h-[132px] md:rounded-[14px] md:border-[3px] md:border-line/[0.1] md:bg-panel md:bg-clip-border">
               <DropHint show={fileDrop.dragging} />
               {/* The prompt is drawn over the box rather than as a placeholder
                   attribute, so it keeps the box's own type. It sits behind the caret and ignores the pointer, so typing and
@@ -713,12 +713,12 @@ export default function DashboardPage() {
                   rows={3}
                   value={transcript}
                   onChange={(e) => setTranscript(e.target.value)}
-                  className="relative z-10 h-[70px] w-full resize-none bg-transparent text-base text-ink outline-none md:h-auto"
+                  className="relative z-10 h-[70px] w-full resize-none bg-transparent text-base text-ink outline-none md:h-auto md:text-[14px]"
                 />
                 {!transcript && (
                   <span
                     aria-hidden
-                    className="pointer-events-none absolute left-0 top-0 select-none text-base text-faint md:text-faint"
+                    className="pointer-events-none absolute left-0 top-0 select-none text-base text-faint md:text-[14px] md:text-faint"
                   >
                     {PLACEHOLDER[activeCategory]}
                   </span>
@@ -827,7 +827,7 @@ export default function DashboardPage() {
                     onClick={() => setIsAdvancedModalOpen(true)}
                     title="Advanced controls"
                     aria-label="Advanced controls"
-                    className="qs-control flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-line/[0.08] bg-layer/[0.06] text-ink transition-all hover:border-line/[0.12] hover:bg-layer/[0.06] active:scale-[0.98] sm:h-10 sm:w-10 md:bg-layer/[0.03]"
+                    className="qs-control flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-line/[0.08] bg-layer/[0.06] text-ink transition-all hover:border-line/[0.12] hover:bg-layer/[0.06] active:scale-[0.98] md:bg-layer/[0.03]"
                   >
                     <TuneMark className="h-[18px] w-[18px]" />
                   </button>
@@ -836,7 +836,7 @@ export default function DashboardPage() {
                   <button
                     onClick={toggleRecording}
                     title={isRecording ? "Stop Recording" : "Start Recording"}
-                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-all active:scale-[0.98] sm:h-10 sm:w-10 ${
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-all active:scale-[0.98] ${
                       isRecording
                         ? "bg-red-500/20 border-red-500 text-red-400 animate-pulse shadow-[0_0_12px_rgba(239,68,68,0.4)]"
                         : "qs-control bg-layer/[0.06] border-line/[0.08] hover:bg-layer/[0.06] hover:border-line/[0.12] text-ink md:bg-layer/[0.03]"
