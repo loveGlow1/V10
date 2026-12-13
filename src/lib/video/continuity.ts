@@ -28,7 +28,7 @@
  *
  * Pure: the planner, the render and the editor all read it. */
 
-import type { ProductionPlan, Scene } from "./plan";
+import { INDEPENDENT_TAKES, type ProductionPlan, type Scene } from "./plan";
 
 /** What the prompt of a continuing scene adds. */
 export const CONTINUE_NOTE = "Continue from the final reference image: same location, same lighting, same moment carrying on; the shot picks up exactly where it ended.";
@@ -57,6 +57,8 @@ export function continuesFrom(plan: Pick<ProductionPlan, "scenes" | "cut" | "pip
 function linkAt(plan: Pick<ProductionPlan, "scenes" | "cut" | "pipeline">, at: number): number | null {
   if (plan.cut?.continuity === false) return null;
   if (at <= 0) return null;
+  /* A video of separate takes has no chains, whatever a saved plan says. */
+  if (INDEPENDENT_TAKES.includes(plan.pipeline)) return null;
   const scene = plan.scenes[at];
   const before = plan.scenes[at - 1];
   if (!generated(scene, plan)) return null;

@@ -190,7 +190,7 @@ export function splitScene(scene: Scene, max = MAX_CLIP_SECONDS): Scene[] {
     voiceover: lines[i],
     /* A title card is shown once, on the first shot. */
     onScreenText: i === 0 ? scene.onScreenText : "",
-    motionPrompt: i === 0 ? scene.motionPrompt : `${scene.motionPrompt} Continuation of the previous shot: same subject, setting, framing and light, the action carrying on.`,
+    motionPrompt: i === 0 ? scene.motionPrompt : `${scene.motionPrompt}${CONTINUATION_NOTE}`,
     /* The parts of one shot are one shot: each starts where the last ended. */
     ...(i > 0 ? { continues: true } : {}),
   }));
@@ -237,6 +237,18 @@ export function speaksOnCamera(scene: Pick<Scene, "engine" | "voiceover" | "visu
   if (scene.engine !== "avatar" || !scene.voiceover?.trim()) return false;
   return /\b(talks?|talking|speaks?|speaking|says|saying|to (the )?camera|into (the )?camera|at (the )?camera|presenter|presents|creator|influencer|host|talking head|selfie|vlog\w*|explains?|explaining|tells?|telling|reacts?|reacting|testimonial|interview\w*)\b/i.test(`${scene.visual} ${scene.shot ?? ""} ${scene.motionPrompt ?? ""}`);
 }
+
+/**
+ * Pipelines cut from separate takes — jump cuts, every scene filmed on its own
+ * and all at once. In them no scene carries on from the one before: a chain
+ * makes a video one clip after another (an eight-minute wait for what could
+ * take two), and it cannot start a talking scene from the creator's picture,
+ * which is what keeps her the same person in every shot.
+ */
+export const INDEPENDENT_TAKES: PipelineId[] = ["ugc_influencer"];
+
+/** What a long shot's later parts say of the part before (splitScene). */
+const CONTINUATION_NOTE = " Continuation of the previous shot: same subject, setting, framing and light, the action carrying on.";
 
 /** Reads what the model wrote into a plan, whatever it left out. Never throws. */
 export function normalizePlan(raw: unknown, pipeline: PipelineId, answers: Record<string, string>): ProductionPlan {
@@ -454,6 +466,20 @@ export function qaAndRepair(input: ProductionPlan): { plan: ProductionPlan; issu
     .map((scene, index) => ({ ...scene, n: index + 1 }));
   if (plan.scenes.length > before) {
     issues.push({ scene: null, issue: `Scenes longer than ${MAX_CLIP_SECONDS}s split into ${plan.scenes.length - before} more clip${plan.scenes.length - before === 1 ? "" : "s"}, so none freezes on its last frame.`, repaired: true });
+  }
+
+  /* No chains where every scene is its own take (INDEPENDENT_TAKES). After the
+     splits above, which mark the parts of one long shot as carrying on. */
+  if (INDEPENDENT_TAKES.includes(plan.pipeline)) {
+    const chained = plan.scenes.filter((scene) => scene.continues === true);
+    for (const scene of chained) {
+      scene.continues = false;
+      /* "Continuation of the previous shot" means nothing to a take filmed on its own. */
+      scene.motionPrompt = scene.motionPrompt.split(CONTINUATION_NOTE).join("");
+    }
+    if (chained.length) {
+      issues.push({ scene: null, issue: `${chained.length} scene${chained.length === 1 ? " was" : "s were"} set to carry on from the one before; this video is made of separate takes, so each is filmed on its own, all at once.`, repaired: true });
+    }
   }
 
   for (const scene of plan.scenes) {
