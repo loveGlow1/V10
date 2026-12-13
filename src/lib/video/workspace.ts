@@ -269,7 +269,7 @@ h1{margin:4px 0 10px;font-size:22px;line-height:1.25;overflow-wrap:anywhere;lett
 .tile .hud{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:space-between;padding:10px;z-index:2}
 .tile .top{display:flex;justify-content:space-between;align-items:center;gap:6px}
 .chip{flex:none;display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:999px;background:rgba(0,0,0,.55);backdrop-filter:blur(6px);font-size:11px;color:#e4e4e7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
-.chip.ok{color:#bbf7d0}.chip.model{color:#d9f99d;flex:0 1 auto;min-width:0}
+.chip.ok{color:#bbf7d0}.chip.model{color:#d9f99d;flex:0 1 auto;min-width:0;display:block;line-height:22px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tile .mid{align-self:center;text-align:center}
 .tile .big{font:700 30px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:-.02em;text-shadow:0 2px 18px rgba(0,0,0,.6)}
 .tile .sub{margin-top:6px;font-size:11.5px;color:#d4d4d8;opacity:.85}
@@ -300,7 +300,7 @@ h1{margin:4px 0 10px;font-size:22px;line-height:1.25;overflow-wrap:anywhere;lett
 .time{color:var(--mute);font-size:12px;min-width:64px;text-align:right}
 h2{margin:6px 0 10px;font-size:13px;color:var(--mute);font-weight:600;letter-spacing:.04em;text-transform:uppercase}
 .empty{max-width:420px;margin:70px auto;text-align:center;color:var(--mute)}
-.sound{margin:18px auto 0;max-width:460px;text-align:center}.sound>span{display:block;color:var(--mute);font-size:12px;margin:0 0 6px}.seg{display:inline-flex;flex-wrap:wrap;justify-content:center;gap:4px;padding:4px;border-radius:999px;background:#18181b;border:1px solid #27272a}.seg button{height:32px;padding:0 12px;border:0;border-radius:999px;background:transparent;color:#a1a1aa;font-size:13px;cursor:pointer}.seg button.on{background:#f4f4f5;color:#111}.seg button:disabled{opacity:.6;cursor:default}#soundnote{margin:6px 0 0;color:#71717a;font-size:12px;min-height:1em}
+.sound{margin:18px auto 0;max-width:460px;text-align:center}.sound>span{display:block;color:var(--mute);font-size:12px;margin:0 0 6px}.seg{display:inline-flex;flex-wrap:wrap;justify-content:center;gap:4px;padding:4px;border-radius:999px;background:#18181b;border:1px solid #27272a}.seg button{height:32px;padding:0 12px;border:0;border-radius:999px;background:transparent;color:#a1a1aa;font-size:13px;cursor:pointer}.seg button.on{background:#f4f4f5;color:#111}.seg button:disabled{opacity:.6;cursor:default}@media (pointer:coarse),(max-width:600px){.seg button{height:40px;padding:0 14px}}#soundnote{margin:6px 0 0;color:#71717a;font-size:12px;min-height:1em}
 .exports{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:12px 0 0}.exports:empty{display:none}.exports a{display:inline-flex;align-items:center;height:36px;padding:0 14px;border-radius:999px;border:1px solid #3f3f46;color:#e4e4e7;font-size:13px;text-decoration:none}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body><div class="wrap">
@@ -502,7 +502,7 @@ h2{margin:6px 0 10px;font-size:13px;color:var(--mute);font-weight:600;letter-spa
     paintGpu();
     if(!$('ready').hidden&&!pending){$('readyline').textContent=n+' scene'+(n===1?'':'s')+' \\u00b7 about '+total()+' seconds \\u00b7 '+(plan.aspect||'9:16');if(!asking||Date.now()-asking>120000){$('go').disabled=false;$('go').innerHTML='&#9889; Generate video'}}
     var ratio=RATIO[plan.aspect]||'9 / 16',p=ratio.split(' / ');
-    document.documentElement.style.setProperty('--tile',p[0]/p[1]>1.2?'260px':'170px');
+    document.documentElement.style.setProperty('--tile',p[0]/p[1]>1.2?'260px':'150px');
     if(state.final){$('final').hidden=false;$('player').hidden=true;if($('finalv').getAttribute('src')!==state.final){$('finalv').src=state.final;$('finaldl').href=FILE?FILE+'?v='+latest.version+'&download=1':state.final}
       var ex=(state.exports||[]).map(function(x){return'<a class="dl" target="_blank" rel="noopener" data-kind="'+esc(x.kind)+'" data-src="'+esc(x.url)+'" href="'+esc(FILE?FILE+'?v='+latest.version+'&download=1&format='+x.kind:x.url)+'">'+esc(x.label)+'</a>'}).join('');
       if($('exports').getAttribute('data-k')!==ex){$('exports').innerHTML=ex;$('exports').setAttribute('data-k',ex)}
