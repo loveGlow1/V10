@@ -395,8 +395,8 @@ h2{margin:6px 0 10px;font-size:13px;color:var(--mute);font-weight:600;letter-spa
   function rows(n){return(state.renders||[]).filter(function(x){return x.scene===n&&(x.engine==='video'||x.engine==='avatar')})}
   function media(n,engine){var r=(state.renders||[]).find(function(x){return x.scene===n&&x.engine===engine&&x.status==='done'&&x.url});return r?r.url:null}
   function job(n){var rs=rows(n);if(!rs.length)return'';if(rs.some(function(x){return x.status==='done'}))return'done';if(rs.some(function(x){return x.status==='failed'})&&!rs.some(function(x){return x.status==='running'}))return'fail';return'run'}
-  /* Voice lines, lip sync and music that failed and were not made since: they can be tried again even once the cut exists. */
-  function linesFailed(){var R=state.renders||[];return R.filter(function(r){return r.status==='failed'&&(r.engine==='voice'||r.engine==='avatar'||r.engine==='music')&&!R.some(function(x){return x.engine===r.engine&&x.scene===r.scene&&(x.status==='done'||x.status==='running'||x.status==='queued')})}).length}
+  /* Clips, voice lines, lip sync and music that failed and were not made since: they can be tried again even once the cut exists (a scene whose new clip failed is cut with its older one meanwhile). */
+  function linesFailed(){var R=state.renders||[];return R.filter(function(r){return r.status==='failed'&&(r.engine==='video'||r.engine==='voice'||r.engine==='avatar'||r.engine==='music')&&!R.some(function(x){return x.engine===r.engine&&x.scene===r.scene&&(x.status==='done'||x.status==='running'||x.status==='queued')})}).length}
   function running(n){return rows(n).filter(function(x){return x.status==='running'||x.status==='queued'}).sort(function(a,b){return a.created_at<b.created_at?1:-1})[0]||null}
   /* An estimate, never 100 until the clip is in: elapsed over the model's usual time, eased. */
   /* Where a waiting job stands, in words: its place in the GPU's line, or the scene it continues from. */

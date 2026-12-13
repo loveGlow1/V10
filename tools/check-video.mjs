@@ -1191,5 +1191,16 @@ console.log("\nlip sync that stays on the words");
   has(/GPU_LIPSYNC_STEPS", "30"/.test(gs) && /GPU_LIPSYNC_GUIDANCE", "2\.0"/.test(gs) && /\["--enable_deepcache"\] if LIPSYNC_FAST/.test(gs), "LatentSync runs at 30 steps, guidance 2.0, without DeepCache's softening unless asked");
 }
 
+console.log("\nthe GPU is awake before it is asked");
+{
+  const ge = readFileSync(join(root, "src/lib/gpu-engine.ts"), "utf8");
+  const sr = readFileSync(join(root, "src/lib/video/start-render.ts"), "utf8");
+  const ws = readFileSync(join(root, "src/lib/video/workspace.ts"), "utf8");
+  has(/export async function readyGpu\(/.test(ge) && /const woke = await wakeGpu\(\)/.test(ge) && /if \(power === "ready"\) return "ready"/.test(ge), "readyGpu wakes a stopped box and waits for its server to answer");
+  const at = sr.indexOf('await readyGpu()');
+  has(at > 0 && at < sr.indexOf("const keyframe =") && /jobs\.some\(\(job\) => job\.kind === "clip"\)\) await readyGpu\(\)/.test(sr), "a render wakes the GPU before the cover picture and the clips are sent, so a rework asked in the chat never goes to a sleeping box");
+  has(/r\.engine==='video'\|\|r\.engine==='voice'/.test(ws), "a scene whose new clip failed (and is cut with its older one) shows why, and Try again");
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
