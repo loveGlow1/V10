@@ -11,6 +11,8 @@ import { NextResponse } from "next/server";
 import { gpuConfigured, gpuPower, gpuWakeable } from "@/lib/gpu-engine";
 import { createSupabaseServiceClient } from "@/lib/supabase-service";
 import { videoState } from "@/lib/video/state";
+import { suggestionsFor } from "@/lib/video/suggest";
+import type { ProductionPlan } from "@/lib/video/plan";
 import { verifyBoardToken } from "@/lib/video/workspace";
 
 export const dynamic = "force-dynamic";
@@ -34,6 +36,8 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
       latest,
       renders,
       final,
+      /* What would make this video better, from its plan and what was made (suggest.ts). */
+      suggestions: suggestionsFor((latest as { plan?: ProductionPlan } | null | undefined)?.plan, (renders ?? []) as { scene: number | null; engine: string; status: string; error?: string | null }[]).map(({ id, label, note }) => ({ id, label, note })),
       /* Whether our own GPU box is awake: it sleeps when idle and the board can wake it. */
       gpu: gpuConfigured() ? { power: await gpuPower(), wakeable: gpuWakeable() } : null,
     },
