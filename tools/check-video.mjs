@@ -1202,5 +1202,14 @@ console.log("\nthe GPU is awake before it is asked");
   has(/r\.engine==='video'\|\|r\.engine==='voice'/.test(ws), "a scene whose new clip failed (and is cut with its older one) shows why, and Try again");
 }
 
+console.log("\nthe box updates itself");
+{
+  const up = readFileSync(join(root, "gpu/update.sh"), "utf8");
+  const en = readFileSync(join(root, "gpu/enable-auto-update.sh"), "utf8");
+  const su = readFileSync(join(root, "gpu/setup.sh"), "utf8");
+  has(/git checkout -q -B "\$BRANCH" "origin\/\$BRANCH"/.test(up) && /ast\.parse/.test(up) && /mv "\$APP\/\$f\.new" "\$APP\/\$f"/.test(up) && /^exit 0$/m.test(up), "the update takes main only, copies a file only when it parses, renames it into place, and always lets the server start");
+  has(/ExecStartPre=-\$APP\/update\.sh/.test(en) && /TimeoutStartSec=900/.test(en) && /enable-auto-update\.sh/.test(su), "the service runs the update before it starts (and a failure cannot stop it), and a fresh box is set up with it");
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

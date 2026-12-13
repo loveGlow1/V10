@@ -86,6 +86,8 @@ TimeoutStopSec=1260
 WantedBy=multi-user.target
 EOF
 sudo systemctl daemon-reload
+# From now on the server updates itself from the repo each time it starts.
+bash "$HERE/enable-auto-update.sh"
 sudo systemctl enable --now qs-gpu
 sudo systemctl restart qs-gpu
 
