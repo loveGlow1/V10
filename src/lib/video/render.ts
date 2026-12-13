@@ -87,7 +87,7 @@ export const NO_SPEECH = "No dialogue: nobody talks, mouths words or mumbles; na
    lip sync redraws the mouth on a face it can see, so the speaker faces the
    camera, close, steady and well lit, and talks — the jaw and head move as in
    speech, and the redrawn mouth fits them. */
-export const LIPSYNC_FRAMING = "Framed for lip sync: the speaker faces the camera in a steady medium close-up (chest up), face and mouth fully visible and evenly lit, talking naturally to camera with small head movements; nothing covers the mouth, no turning away, no fast camera moves. The same person from the first frame to the last: face, hair, skin tone and clothes do not change.";
+export const LIPSYNC_FRAMING = "Framed for lip sync: the speaker faces the camera in a steady close-up (head and shoulders, the face large in the frame), face and mouth fully visible and evenly lit, talking naturally to camera with small head movements; nothing covers the mouth, no turning away, no fast camera moves. The same person from the first frame to the last: face, hair, skin tone and clothes do not change.";
 
 export function clipPrompt(prompt: string, opts: { lipSynced?: boolean } = {}): string {
   const rules = opts.lipSynced ? `${NO_LETTERING} ${LIPSYNC_FRAMING}` : `${NO_LETTERING} ${NO_SPEECH}`;

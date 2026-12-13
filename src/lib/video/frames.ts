@@ -41,18 +41,27 @@ export function wantsKeyframe(plan: ProductionPlan, hasPhoto: boolean): boolean 
 /** The still the keyframe model is asked for. Pure. */
 export function keyframePrompt(plan: ProductionPlan): string {
   const first = plan.scenes.find((scene) => scene.engine === "avatar");
+  /* Only who she is and where: the product's lock (laptops, phones, screens) and
+     the first scene's action (sitting back, holding a phone out) pull the shot
+     wide, and a wide shot is a small face. */
   const locks = Object.entries(plan.locks ?? {})
+    .filter(([k]) => /creator|character|presenter|host|person|world|setting/i.test(k))
     .map(([k, v]) => `${k}: ${v}`)
     .join("; ");
   return [
+    /* The lip sync redraws the mouth on a 512-pixel crop of the face: a face
+       that is a fifth of the frame (what a "selfie on the bed" shot gives) is
+       stretched five times and the mouth comes out smeared. So: a close-up. */
+    "A close-up selfie frame from a smartphone video: one content creator's head and shoulders, her face large in the frame — the face fills about 40% of the frame's width, eyes in the upper third.",
     /* The first frame of every talking scene, and what the lip sync starts from:
        a relaxed face about to speak — not a mouth frozen open mid-word, which
        every scene would then begin with — squarely to camera, whole face in
        view, so the face is the same person's in every scene that follows. */
     "A single photorealistic frame from a smartphone video: one content creator facing the camera, about to speak, relaxed natural expression, lips together or just parted.",
     "The whole face is clearly visible and evenly lit, looking straight into the lens, nothing covering the mouth or the face.",
-    first ? `Scene: ${first.visual}. Shot: ${first.shot}.` : "",
     locks ? `Must match exactly: ${locks}.` : "",
+    /* Where she is, from the scene — her setting only: the framing above wins over any pose or props in it. */
+    first ? `The room or place behind her, softly out of focus, as in: ${first.visual}. (Ignore any pose, props, arm positions or wide framing in that line: it is a close-up.)` : "",
     "Natural window light, true-to-life skin texture, realistic hands, candid UGC look, shallow depth of field.",
     "No text, no captions, no logos, no watermark. A fictional person, not resembling any real celebrity or influencer.",
   ]
