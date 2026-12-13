@@ -305,7 +305,7 @@ h2{margin:6px 0 10px;font-size:13px;color:var(--mute);font-weight:600;letter-spa
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body><div class="wrap">
 <p class="eyebrow">Video</p><h1 id="title">${escape(input.title || "Your video")}</h1>
-<div class="status"><span class="pill" id="pill"><span class="lamp"></span><span id="status">Loading…</span></span><span class="pct" id="pct" hidden></span><span class="clock" id="clock" hidden></span><span class="gpu" id="gpu" hidden><span class="lamp"></span><span id="gputext"></span><button id="wake" hidden>Wake</button></span></div>
+<div class="status"><span class="pill" id="pill"><span class="lamp"></span><span id="status">Loading…</span></span><span class="pct" id="pct" hidden></span><span class="clock" id="clock" hidden></span><span class="gpu" id="gpu" hidden><span class="lamp"></span><span id="gputext"></span></span></div>
 <div class="meter" id="meter" hidden><i id="meteri"></i></div>
 <div class="steps" id="steps"></div>
 <p id="note" hidden></p>
@@ -346,33 +346,27 @@ h2{margin:6px 0 10px;font-size:13px;color:var(--mute);font-weight:600;letter-spa
     s.loading=fetch(src).then(function(r){if(!r.ok)throw new Error(r.status);return r.blob()}).then(function(b){s.file=new File([b],name,{type:b.type||'video/mp4'});dl.textContent='Save to Photos'}).catch(function(){s.loading=null;dl.textContent=label;window.open(dl.href,'_blank')});
   });
   /* Generate: the workspace sends the fixed message "Generate it" to the chat.
-     With our own GPU asleep, it is woken first, and the board generates the
-     moment it answers — so the scenes go to it, not to a paid engine. */
-  var waking=0,pending=false;
+     With our own GPU asleep nobody has to wake it: a render wakes it and waits
+     for it on the server (gpu-engine.ts readyGpu), so the scenes go to it, not
+     to a paid engine. */
+  var waking=0,pending=false,autoTried=false;
   function gpuUp(){return!state||!state.gpu||state.gpu.power==='ready'}
-  function wake(){if(waking&&Date.now()-waking<60000)return;waking=Date.now();try{parent.postMessage({source:'quickstark-preview',state:'ask',detail:{wake:true}},'*')}catch(x){}setTimeout(load,3000)}
   function generate(){asking=Date.now();$('go').disabled=true;$('go').textContent='Starting\\u2026';try{parent.postMessage({source:'quickstark-preview',state:'ask',detail:{generate:true}},'*')}catch(x){}setTimeout(load,2500)}
   function retry(){asking=Date.now();try{parent.postMessage({source:'quickstark-preview',state:'ask',detail:{retry:true}},'*')}catch(x){}setTimeout(load,2500)}
   $('go').addEventListener('click',function(){
     if(asking&&Date.now()-asking<120000)return;
-    if(!gpuUp()&&state.gpu.wakeable){pending=true;wake();$('go').disabled=true;$('go').textContent='Waking the GPU\\u2026';return}
     generate();
   });
   $('retry').addEventListener('click',function(){
     if(asking&&Date.now()-asking<120000)return;
-    if(!gpuUp()&&state.gpu.wakeable){pending='retry';wake();$('retry').disabled=true;$('retry').textContent='Waking the GPU \\u2014 it retries by itself';return}
     $('retry').disabled=true;$('retry').textContent='Starting\\u2026';retry();
   });
-  $('wake').addEventListener('click',function(){$('wake').disabled=true;$('wake').textContent='Waking\\u2026';wake()});
   function paintGpu(){
     var g=state&&state.gpu;$('gpu').hidden=!g;if(!g)return;
-    var p=g.power==='ready'?'ready':g.power==='stopped'&&!waking?'stopped':'starting';
+    var p=g.power==='ready'?'ready':g.power==='stopped'?'stopped':'starting';
     $('gpu').className='gpu g-'+p;
-    $('gputext').textContent=p==='ready'?'GPU ready':p==='stopped'?'GPU asleep':'GPU waking up \\u2014 about 5\\u201310 min';
-    $('wake').hidden=!(p==='stopped'&&g.wakeable);if(p!=='stopped'){$('wake').disabled=false;$('wake').textContent='Wake'}
-    if(p==='ready')waking=0;
-    if(pending&&p==='ready'){var again=pending==='retry';pending=false;again?retry():generate()}
-    if(pending){$('go').disabled=true;$('go').textContent='Waking the GPU \\u2014 filming starts by itself';$('readyline').textContent='Keep this page open: as soon as the GPU is up (about 5\\u201310 minutes), your scenes start filming on it.'}
+    /* Nothing to press: generating wakes it, and waits for it, by itself. */
+    $('gputext').textContent=p==='ready'?'GPU ready':p==='stopped'?'GPU asleep \\u2014 wakes by itself':'GPU waking up \\u2014 about a minute';
   }
   var asked=null,askedAt=0;
   document.querySelectorAll('#sound button').forEach(function(b){b.addEventListener('click',function(){
@@ -494,6 +488,8 @@ h2{margin:6px 0 10px;font-size:13px;color:var(--mute);font-weight:600;letter-spa
       :failed&&!done?'You haven\\u2019t been charged for the scenes. Ask in the chat to try again in a little while.'
       :failed?(failed===1?'One scene':failed+' scenes')+' couldn\\u2019t be made \\u2014 ask in the chat to try '+(failed===1?'it':'them')+' again.':'';
     var lf=linesFailed();
+    /* A clip that failed only because the box was still booting: tried once more, by itself, when it answers. */
+    if(lf&&gpuUp()&&!autoTried&&(!asking||Date.now()-asking>120000)&&(state.renders||[]).some(function(r){var e=String(r.error||'');return r.status==='failed'&&e.indexOf('GPU box')>=0&&e.indexOf('answer')>=0})){autoTried=true;retry()}
     var why=!filming&&((!state.final&&failed)||lf)?reasons():[];
     $('why').hidden=!why.length;
     if(why.length){$('whytitle').textContent=!failed&&lf?'Some sound couldn\\u2019t be made':done?'Some scenes couldn\\u2019t be made':'Why this video couldn\\u2019t be generated';var wl=why.join('');if($('whylist').getAttribute('data-k')!==wl){$('whylist').innerHTML=wl;$('whylist').setAttribute('data-k',wl)}

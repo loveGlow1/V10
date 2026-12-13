@@ -1202,5 +1202,13 @@ console.log("\nthe GPU is awake before it is asked");
   has(/r\.engine==='video'\|\|r\.engine==='voice'/.test(ws), "a scene whose new clip failed (and is cut with its older one) shows why, and Try again");
 }
 
+console.log("\nnobody wakes the GPU by hand");
+{
+  const ws = readFileSync(join(root, "src/lib/video/workspace.ts"), "utf8");
+  has(!/id="wake"/.test(ws) && !/\$\('wake'\)/.test(ws) && !/function wake\(\)/.test(ws), "the board has no Wake button — generating wakes the GPU by itself");
+  has(!/!gpuUp\(\)&&state\.gpu\.wakeable/.test(ws), "Generate and Try again go straight to the server, which wakes the box and waits for it");
+  has(/autoTried=true;retry\(\)/.test(ws) && /e\.indexOf\('answer'\)>=0/.test(ws), "a clip that failed only because the box was still booting is tried once more, by itself, when it answers");
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
