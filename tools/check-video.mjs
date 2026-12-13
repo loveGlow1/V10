@@ -1253,5 +1253,28 @@ console.log("\nthe box updates itself");
   has(/ExecStartPre=-\$APP\/update\.sh/.test(en) && /TimeoutStartSec=900/.test(en) && /enable-auto-update\.sh/.test(su), "the service runs the update before it starts (and a failure cannot stop it), and a fresh box is set up with it");
 }
 
+console.log("\nseparate takes film all at once");
+{
+  /* The water-bottle plan: six scenes, four of them set to carry on from the one before. */
+  const raw = (engine) => ({ title: "t", target: 25, aspect: "9:16", locks: { product: "a matte sage-green bottle" }, scenes: [
+    { duration: 4, visual: "She talks to camera", voiceover: "Okay, I need to tell you about this bottle.", motionPrompt: "a woman talking to camera in a kitchen", engine: "avatar", continues: false },
+    { duration: 4, visual: "Pouring ice into the bottle", voiceover: "I filled it with ice.", motionPrompt: "a hand pouring ice into a green bottle", engine, continues: true },
+    { duration: 4, visual: "She talks to camera", voiceover: "It is still cold.", motionPrompt: "a woman talking to camera in a kitchen", engine: "avatar", continues: true },
+    { duration: 4, visual: "The bottle on a desk", voiceover: "It does not leak.", motionPrompt: "a green bottle on a desk", engine, continues: false },
+    { duration: 4, visual: "She talks to camera", voiceover: "Best purchase this month.", motionPrompt: "a woman talking to camera in a kitchen", engine: "avatar", continues: true },
+    { duration: 3, visual: "She talks to camera", voiceover: "Link in my bio.", motionPrompt: "a woman talking to camera in a kitchen", engine: "avatar", continues: true },
+  ] });
+  const ugc = L.qaAndRepair(L.normalizePlan(raw("video"), "ugc_influencer", {}));
+  has(ugc.plan.scenes.every((sc) => sc.continues !== true) && ugc.issues.some((i) => /separate takes/.test(i.issue)), "a UGC plan comes out with no scene set to carry on from the one before, and says it changed them");
+  const saved = { ...ugc.plan, scenes: ugc.plan.scenes.map((sc, i) => ({ ...sc, continues: i > 0 })) };
+  has(CO.renderLinks(saved).size === 0 && CO.continuityLinks(saved).size === 0 && CO.longestRun(saved) === 1, "a UGC plan saved with chains is still filmed all at once: nothing waits for another scene");
+  const ad = L.qaAndRepair(L.normalizePlan(raw("video"), "commercial_ad", {}));
+  has(CO.renderLinks(ad.plan).size > 0 && ad.plan.scenes.some((sc) => sc.continues === true), "a pipeline that is one continuous film still chains its scenes that say so");
+  const long = L.qaAndRepair(L.normalizePlan({ title: "t", target: 12, aspect: "9:16", locks: {}, scenes: [{ duration: 12, visual: "She talks to camera", voiceover: "First part of the line. Second part of the line, a bit longer than the first.", motionPrompt: "a woman talking to camera", engine: "avatar" }] }, "ugc_influencer", {}));
+  has(long.plan.scenes.length >= 2 && long.plan.scenes.every((sc) => sc.continues !== true && !/Continuation of the previous shot/.test(sc.motionPrompt)), "a long UGC beat split into parts makes independent takes, without the words 'continuation of the previous shot'");
+  const dr = readFileSync(join(root, "src/lib/video/director.ts"), "utf8");
+  has(/INDEPENDENT_TAKES\.includes\(pipeline\)/.test(dr) && /set "continues": false on EVERY scene/.test(dr), "the planner is told that in a UGC video every scene is its own take and no scene continues");
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
