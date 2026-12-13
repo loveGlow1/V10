@@ -14,7 +14,7 @@ import { LlmError, complete, providerFor, providerReady, sayLlmError, type LlmPa
 import { attachmentManifest, type StudioAsset } from "./assets";
 import { castManifest, type PlanCharacter } from "./cast";
 import { PIPELINES, type PipelineId } from "./pipelines";
-import { MAX_CLIP_SECONDS, normalizePlan, qaAndRepair, secondsFrom, type ProductionPlan, type QaIssue } from "./plan";
+import { INDEPENDENT_TAKES, MAX_CLIP_SECONDS, normalizePlan, qaAndRepair, secondsFrom, type ProductionPlan, type QaIssue } from "./plan";
 import { withPolicy } from "@/lib/safety/policy";
 
 export const DIRECTOR_MODEL = "claude-sonnet-5";
@@ -64,7 +64,7 @@ RULES FOR EVERY VIDEO:
 - ${narrationRule(answers.voice, note)}
 - Every scene's motionPrompt is self-contained: a generation engine sees only that prompt. Name subject, setting, lighting, lens/shot, camera move, motion, mood and aspect ratio.
 - CHARACTERS (before the idea) are the people who recur. Every scene showing one lists their id in "characters" (who is on screen, in order) — as many as the scene has, up to nine; name each one in the visual and motionPrompt (by name) and say where each stands and what each does, so nobody is confused for another. Dialogue is "NAME: line", one speaker per scene (a back-and-forth is consecutive scenes). Their look comes from reference pictures and their locked description, so a prompt names them and says what they DO, never what they look like. Give recurring people only through CHARACTERS; with none set, describe a person fully in each prompt and keep it identical in "locks".
-- A scene that carries straight on from the previous one (same place, same moment, the action continuing — not a cut to somewhere else) sets "continues": true; it is then filmed from the previous scene's last frame. Set "continues": false on a scene that deliberately cuts away. Scenes sharing a character continue by default.
+- A scene that carries straight on from the previous one (same place, same moment, the action continuing — not a cut to somewhere else) sets "continues": true; it is then filmed from the previous scene's last frame. Set "continues": false on a scene that deliberately cuts away. Scenes sharing a character continue by default.${INDEPENDENT_TAKES.includes(pipeline) ? ' NOT in this video: it is cut from separate takes (jump cuts), every scene filmed on its own and all at once — set "continues": false on EVERY scene, and make each scene\'s motionPrompt fully self-contained (the creator, the setting and the product described in full each time, never "the same laptop" or "continuing").' : ""}
 - Anything else that must look the same in more than one scene (product, world, palette and type) goes in "locks" and is repeated word for word in each scene prompt that shows it.
 - engine is one of: ${spec.engines.map((e) => `"${e}"`).join(", ")}. Use "avatar" only for a person speaking to camera with a line in voiceover.
 - When the video names QuickStark itself, the name is always "QuickStark.Ai" — in every voiceover line, on-screen text, title and CTA. Never a bare "QuickStark".
