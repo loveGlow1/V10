@@ -45,7 +45,12 @@ export function keyframePrompt(plan: ProductionPlan): string {
     .map(([k, v]) => `${k}: ${v}`)
     .join("; ");
   return [
-    "A single photorealistic frame from a smartphone video: one content creator facing the camera, mid-sentence, natural expression.",
+    /* The first frame of every talking scene, and what the lip sync starts from:
+       a relaxed face about to speak — not a mouth frozen open mid-word, which
+       every scene would then begin with — squarely to camera, whole face in
+       view, so the face is the same person's in every scene that follows. */
+    "A single photorealistic frame from a smartphone video: one content creator facing the camera, about to speak, relaxed natural expression, lips together or just parted.",
+    "The whole face is clearly visible and evenly lit, looking straight into the lens, nothing covering the mouth or the face.",
     first ? `Scene: ${first.visual}. Shot: ${first.shot}.` : "",
     locks ? `Must match exactly: ${locks}.` : "",
     "Natural window light, true-to-life skin texture, realistic hands, candid UGC look, shallow depth of field.",

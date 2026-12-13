@@ -1210,5 +1210,19 @@ console.log("\nnobody wakes the GPU by hand");
   has(/autoTried=true;retry\(\)/.test(ws) && /e\.indexOf\('answer'\)>=0/.test(ws), "a clip that failed only because the box was still booting is tried once more, by itself, when it answers");
 }
 
+console.log("\nthe same person in every scene");
+{
+  const gs = readFileSync(join(root, "gpu/server.py"), "utf8");
+  const fr = readFileSync(join(root, "src/lib/video/frames.ts"), "utf8");
+  const rn = readFileSync(join(root, "src/lib/video/render.ts"), "utf8");
+  const fk = readFileSync(join(root, "gpu/face_runner.py"), "utf8");
+  has(/GPU_FACE_MIN", "0\.35"/.test(gs) && /GPU_FACE_RETRIES", "2"/.test(gs) && /if best\[0\] >= FACE_MIN:\s*break/.test(gs) && /best\[1\]\.replace\(final\)/.test(gs), "a clip animated from a person's picture is checked against that face and made again when it has drifted (below 0.35), keeping the best take");
+  has(/image is None or FACE_RETRIES < 1 or not face_installed\(\)/.test(gs) && /the first take stands/.test(gs), "the check never fails a clip: no picture, no face to judge, or no face environment, and the first take stands");
+  has(/insightface/.test(fk) && /len\(scores\) >= 2 else None/.test(fk) && /"buffalo_l"/.test(fk), "the face is judged by ArcFace similarity on several frames, and not at all when there is not enough to judge by");
+  has(/"face": face_installed\(\)/.test(gs) && /def install_face_check/.test(gs) && /threading\.Thread\(target=install_face_check/.test(gs), "the server installs the face check by itself and says in /health whether it is on");
+  has(/about to speak, relaxed natural expression/.test(fr) && !/mid-sentence/.test(fr) && /looking straight into the lens/.test(fr), "the creator keyframe is a relaxed face about to speak, squarely to camera — not a mouth frozen open that every talking scene starts from");
+  has(/The same person from the first frame to the last/.test(rn), "a talking scene's prompt asks for the same face, hair and clothes from the first frame to the last");
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
