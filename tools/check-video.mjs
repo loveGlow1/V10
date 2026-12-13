@@ -1230,7 +1230,7 @@ console.log("\na face big enough to lip sync");
   const gs = readFileSync(join(root, "gpu/server.py"), "utf8");
   const fk = readFileSync(join(root, "gpu/face_runner.py"), "utf8");
   const code = fr.slice(fr.indexOf("export function keyframePrompt"), fr.indexOf("const IDEOGRAM_AR"));
-  has(/face fills about 40% of the frame's width/.test(code) && /Ignore any pose, props, arm positions or wide framing/.test(code), "the creator keyframe is a close-up — her face about 40% of the frame's width — whatever pose the first scene describes");
+  has(/face fills about 40% of the frame's width/.test(code) && /ignore only the pose, props, arm positions and any wide framing/.test(code), "the creator keyframe is a close-up — her face about 40% of the frame's width — whatever pose the first scene describes");
   has(/creator\|character\|presenter/.test(code) && !/Must match exactly: \$\{Object\.entries/.test(code), "the keyframe is given who she is and where, not the product's lock (laptops, phones, screens) that pulls the shot wide");
   has(/"size": size/.test(fk) && /face\.bbox\[2\] - face\.bbox\[0\]\) \/ frame\.shape\[1\]/.test(fk), "the face check measures how much of the frame's width the face takes");
   has(/the face is %\.0f%% of the frame width/.test(gs) && /no face found in the clip, so the mouth will not be moved/.test(gs), "every lip-sync job logs how big the face is (and says so when there is none), so a soft mouth has a number to look at");
@@ -1251,6 +1251,19 @@ console.log("\nthe box updates itself");
   const su = readFileSync(join(root, "gpu/setup.sh"), "utf8");
   has(/git checkout -q -B "\$BRANCH" "origin\/\$BRANCH"/.test(up) && /ast\.parse/.test(up) && /mv "\$APP\/\$f\.new" "\$APP\/\$f"/.test(up) && /^exit 0$/m.test(up), "the update takes main only, copies a file only when it parses, renames it into place, and always lets the server start");
   has(/ExecStartPre=-\$APP\/update\.sh/.test(en) && /TimeoutStartSec=900/.test(en) && /enable-auto-update\.sh/.test(su), "the service runs the update before it starts (and a failure cannot stop it), and a fresh box is set up with it");
+}
+
+console.log("\nthe creator's picture is never skipped silently");
+{
+  const sr = readFileSync(join(root, "src/lib/video/start-render.ts"), "utf8");
+  const fr = readFileSync(join(root, "src/lib/video/frames.ts"), "utf8");
+  const ws = readFileSync(join(root, "src/lib/video/workspace.ts"), "utf8");
+  has(/const noCreatorYet = needsKeyframe && !keyframe && keyframeMakerCount\(\) > 0 && body\.retryFailed !== true && body\.onlyMissing !== true/.test(sr) && /noCreatorYet && scene\?\.engine === "avatar" && !scene\.source && !frame/.test(sr), "with no picture of the creator, the talking scenes are not made from text (a different person in each): they fail with a reason, and a retry that still has none goes ahead so nothing waits forever");
+  has(/GPU box didn't answer in time to draw the creator's picture/.test(sr) && /e\.indexOf\('GPU box'\)>=0&&e\.indexOf\('answer'\)>=0/.test(ws), "that reason is one the board retries by itself");
+  has(/if\(lf&&!filming&&gpuUp\(\)&&!autoTried/.test(ws), "the board's own retry never fires while the video is still rendering");
+  has(/export const keyframeMakerCount/.test(fr) && /onError\?\.\(/.test(fr), "no connected still maker is not treated as a failure, and a failure says why");
+  const code = fr.slice(fr.indexOf("export function keyframePrompt"), fr.indexOf("const IDEOGRAM_AR"));
+  has(/exactly as written here/.test(code) && /\$\{first\.visual\}/.test(code), "the creator's look comes from the scene when the plan has no creator lock");
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

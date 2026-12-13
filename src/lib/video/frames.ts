@@ -31,6 +31,9 @@ import type { ProductionPlan, Scene } from "./plan";
 
 const KEYFRAME_PIPELINES = ["ugc_influencer", "commercial_ad", "social_video"];
 
+/** Whether any still maker is connected: without one a keyframe can never be made, so its absence is not a failure. */
+export const keyframeMakerCount = () => imageMakers("", "9:16").length;
+
 export const keyframePath = (userId: string, videoId: string, version: number) => `${userId}/${videoId}/v${version}/keyframe.png`;
 
 /** Whether this plan's on-camera scenes should start from one creator keyframe. */
@@ -60,8 +63,9 @@ export function keyframePrompt(plan: ProductionPlan): string {
     "A single photorealistic frame from a smartphone video: one content creator facing the camera, about to speak, relaxed natural expression, lips together or just parted.",
     "The whole face is clearly visible and evenly lit, looking straight into the lens, nothing covering the mouth or the face.",
     locks ? `Must match exactly: ${locks}.` : "",
-    /* Where she is, from the scene — her setting only: the framing above wins over any pose or props in it. */
-    first ? `The room or place behind her, softly out of focus, as in: ${first.visual}. (Ignore any pose, props, arm positions or wide framing in that line: it is a close-up.)` : "",
+    /* Who she is and where, from the scene: a plan does not always lock the creator, and then this line is the only place her
+       look (hair, clothes, age) is written. Her pose, props and any wide framing are not taken: this is a close-up. */
+    first ? `She and the room behind her (softly out of focus) are exactly as written here — ignore only the pose, props, arm positions and any wide framing in it, because this is a close-up: ${first.visual}` : "",
     "Natural window light, true-to-life skin texture, realistic hands, candid UGC look, shallow depth of field.",
     "No text, no captions, no logos, no watermark. A fictional person, not resembling any real celebrity or influencer.",
   ]
@@ -195,7 +199,7 @@ export async function ensureSceneFrame(
 /** Makes (or finds) the version's creator keyframe. A signed URL, or null when none can be made. */
 export async function ensureKeyframe(
   service: SupabaseClient,
-  input: { userId: string; videoId: string; version: number; plan: ProductionPlan },
+  input: { userId: string; videoId: string; version: number; plan: ProductionPlan; onError?: (reason: string) => void },
 ): Promise<string | null> {
   const path = keyframePath(input.userId, input.videoId, input.version);
   const existing = await service.storage.from("video-assets").createSignedUrl(path, 6 * 60 * 60);
@@ -213,8 +217,9 @@ export async function ensureKeyframe(
       await service.from("video_assets").insert({ video_id: input.videoId, user_id: input.userId, kind: "render", storage_path: path, mime: "image/png" });
       const signed = await service.storage.from("video-assets").createSignedUrl(path, 6 * 60 * 60);
       return signed.data?.signedUrl ?? null;
-    } catch {
+    } catch (e) {
       /* The next maker. */
+      input.onError?.(e instanceof Error ? e.message : String(e));
     }
   }
   return null;
