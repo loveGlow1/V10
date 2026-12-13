@@ -1182,7 +1182,7 @@ console.log("\nlip sync that stays on the words");
   const scene = (engine, visual = "a creator talking to camera in her bedroom") => ({ n: 1, duration: 5, visual, shot: "", motionPrompt: "", voiceover: "I typed one prompt.", engine });
   const jobs = R.jobsFor({ pipeline: "ugc_influencer", aspect: "9:16", cut: { audio: "voiceover" }, scenes: [scene("avatar"), { ...scene("avatar", "close-up of the phone screen as the app builds itself"), n: 2 }] }, {});
   const clips = jobs.filter((j) => j.kind === "clip");
-  has(/faces the camera in a steady medium close-up/.test(clips[0].prompt) && !/No dialogue/.test(clips[0].prompt) && /No dialogue/.test(clips[1].prompt) && !/close-up \(chest up\)/.test(clips[1].prompt), "a scene that will be lip-synced is filmed for it — facing the camera, chest up, mouth visible, talking; a product shot on the same engine stays silent");
+  has(/faces the camera in a steady close-up \(head and shoulders/.test(clips[0].prompt) && !/No dialogue/.test(clips[0].prompt) && /No dialogue/.test(clips[1].prompt) && !/head and shoulders/.test(clips[1].prompt), "a scene that will be lip-synced is filmed for it — facing the camera in a close-up, mouth visible, talking; a product shot on the same engine stays silent");
   has(L.speaksOnCamera(scene("avatar")) && !L.speaksOnCamera(scene("avatar", "close-up of the phone screen as the app builds itself")) && !L.speaksOnCamera({ ...scene("avatar"), voiceover: "" }) && !L.speaksOnCamera(scene("video")), "only a scene that shows someone saying its line is lip-synced — not a product shot, not a silent scene, not another engine");
   const pr = readFileSync(join(root, "src/lib/video/production.ts"), "utf8");
   has(/if \(!clone && !speaksOnCamera\(scene\)\) continue;/.test(pr), "the production line lip-syncs only those scenes (a clone's presenter always)");
@@ -1200,6 +1200,40 @@ console.log("\nthe GPU is awake before it is asked");
   const at = sr.indexOf('await readyGpu()');
   has(at > 0 && at < sr.indexOf("const keyframe =") && /jobs\.some\(\(job\) => job\.kind === "clip"\)\) await readyGpu\(\)/.test(sr), "a render wakes the GPU before the cover picture and the clips are sent, so a rework asked in the chat never goes to a sleeping box");
   has(/r\.engine==='video'\|\|r\.engine==='voice'/.test(ws), "a scene whose new clip failed (and is cut with its older one) shows why, and Try again");
+}
+
+console.log("\nnobody wakes the GPU by hand");
+{
+  const ws = readFileSync(join(root, "src/lib/video/workspace.ts"), "utf8");
+  has(!/id="wake"/.test(ws) && !/\$\('wake'\)/.test(ws) && !/function wake\(\)/.test(ws), "the board has no Wake button — generating wakes the GPU by itself");
+  has(!/!gpuUp\(\)&&state\.gpu\.wakeable/.test(ws), "Generate and Try again go straight to the server, which wakes the box and waits for it");
+  has(/autoTried=true;retry\(\)/.test(ws) && /e\.indexOf\('answer'\)>=0/.test(ws), "a clip that failed only because the box was still booting is tried once more, by itself, when it answers");
+}
+
+console.log("\nthe same person in every scene");
+{
+  const gs = readFileSync(join(root, "gpu/server.py"), "utf8");
+  const fr = readFileSync(join(root, "src/lib/video/frames.ts"), "utf8");
+  const rn = readFileSync(join(root, "src/lib/video/render.ts"), "utf8");
+  const fk = readFileSync(join(root, "gpu/face_runner.py"), "utf8");
+  has(/GPU_FACE_MIN", "0\.35"/.test(gs) && /GPU_FACE_RETRIES", "2"/.test(gs) && /if best\[0\] >= FACE_MIN:\s*break/.test(gs) && /best\[1\]\.replace\(final\)/.test(gs), "a clip animated from a person's picture is checked against that face and made again when it has drifted (below 0.35), keeping the best take");
+  has(/image is None or FACE_RETRIES < 1 or not face_installed\(\)/.test(gs) && /the first take stands/.test(gs), "the check never fails a clip: no picture, no face to judge, or no face environment, and the first take stands");
+  has(/insightface/.test(fk) && /len\(scores\) >= 2 else None/.test(fk) && /"buffalo_l"/.test(fk), "the face is judged by ArcFace similarity on several frames, and not at all when there is not enough to judge by");
+  has(/"face": face_installed\(\)/.test(gs) && /def install_face_check/.test(gs) && /threading\.Thread\(target=install_face_check/.test(gs), "the server installs the face check by itself and says in /health whether it is on");
+  has(/about to speak, relaxed natural expression/.test(fr) && !/mid-sentence/.test(fr) && /looking straight into the lens/.test(fr), "the creator keyframe is a relaxed face about to speak, squarely to camera — not a mouth frozen open that every talking scene starts from");
+  has(/The same person from the first frame to the last/.test(rn), "a talking scene's prompt asks for the same face, hair and clothes from the first frame to the last");
+}
+
+console.log("\na face big enough to lip sync");
+{
+  const fr = readFileSync(join(root, "src/lib/video/frames.ts"), "utf8");
+  const gs = readFileSync(join(root, "gpu/server.py"), "utf8");
+  const fk = readFileSync(join(root, "gpu/face_runner.py"), "utf8");
+  const code = fr.slice(fr.indexOf("export function keyframePrompt"), fr.indexOf("const IDEOGRAM_AR"));
+  has(/face fills about 40% of the frame's width/.test(code) && /Ignore any pose, props, arm positions or wide framing/.test(code), "the creator keyframe is a close-up — her face about 40% of the frame's width — whatever pose the first scene describes");
+  has(/creator\|character\|presenter/.test(code) && !/Must match exactly: \$\{Object\.entries/.test(code), "the keyframe is given who she is and where, not the product's lock (laptops, phones, screens) that pulls the shot wide");
+  has(/"size": size/.test(fk) && /face\.bbox\[2\] - face\.bbox\[0\]\) \/ frame\.shape\[1\]/.test(fk), "the face check measures how much of the frame's width the face takes");
+  has(/the face is %\.0f%% of the frame width/.test(gs) && /no face found in the clip, so the mouth will not be moved/.test(gs), "every lip-sync job logs how big the face is (and says so when there is none), so a soft mouth has a number to look at");
 }
 
 console.log("\nthe box updates itself");

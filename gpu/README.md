@@ -110,6 +110,16 @@ A stopped box keeps its disk, models and port address; only storage is billed.
   It runs 30 steps at guidance 2.0 (`GPU_LIPSYNC_STEPS`,
   `GPU_LIPSYNC_GUIDANCE`); `GPU_LIPSYNC_DEEPCACHE=1` is about twice as fast
   with a softer mouth.
+- **The same person (face check):** after a clip is animated from a picture of
+  a person (the creator keyframe), the face in it is compared with the face in
+  the picture (insightface, CPU, ~4 s). Below `GPU_FACE_MIN` (0.35; the same
+  person scores 0.5+, a different one under 0.15) it is made again with another
+  seed, up to `GPU_FACE_RETRIES` (2) more times, and the best take is kept.
+  Nothing fails because of it: no face to judge, or no face environment, and
+  the first take stands. The server installs it by itself the first time it
+  starts without it (`bash gpu/setup-face.sh` does the same by hand;
+  `GPU_FACE_AUTOINSTALL=0` turns that off); `/health` says `"face": true` when
+  it is on. Each take is logged: `sudo journalctl -u qs-gpu | grep "face match"`.
 - `GET /v1/queue` says which job is on the GPU, at which step, and the order
   of the rest; the app's board shows it per scene. Reading it never counts as
   use, so an open board does not keep the box awake.

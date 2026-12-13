@@ -269,10 +269,66 @@ def fit_frame(image, width: int, height: int):
     return ImageOps.fit(image, (width, height))
 
 
-def render_video(job: dict) -> Path:
-    from diffusers.utils import export_to_video
+# ── The same person, checked ────────────────────────────────────────────────
+#
+# A clip animated from a picture of a person (the creator keyframe) can drift:
+# as the head moves the face slowly becomes someone else. After each one, the
+# face in it is compared with the face in the picture (face_runner.py,
+# insightface in its own environment). A clip that does not match is made
+# again with another seed — up to GPU_FACE_RETRIES more times — and the best
+# one is kept; nothing ever fails because of this check. Without the face
+# environment (setup-face.sh) or without a face to judge, it does nothing.
 
-    model, prompt, aspect = job["model"], job["prompt"], job["aspect"]
+FACE_MIN = float(os.environ.get("GPU_FACE_MIN", "0.35"))  # same person >= ~0.5, a different one <= ~0.1
+FACE_RETRIES = int(os.environ.get("GPU_FACE_RETRIES", "2"))
+
+
+def face_installed() -> bool:
+    return (ENVS / "faceid" / "bin" / "python").exists() and (HOME / "face_runner.py").exists()
+
+
+def install_face_check() -> None:
+    """Sets the face check up in the background the first time the server starts without it
+    (gpu/setup-face.sh from the repo checkout): small, CPU-only, and a failure only means clips are
+    not checked. GPU_FACE_AUTOINSTALL=0 leaves it to be run by hand."""
+    script = Path.home() / "V10" / "gpu" / "setup-face.sh"
+    if face_installed() or os.environ.get("GPU_FACE_AUTOINSTALL") == "0" or not script.exists():
+        return
+    log.info("installing the face check (%s)", script)
+    try:
+        done = subprocess.run(["bash", str(script)], capture_output=True, text=True, timeout=1200)
+        log.info("face check: %s", "installed" if done.returncode == 0 else f"could not be installed: {(done.stderr or done.stdout)[-300:]}")
+    except Exception as e:
+        log.warning("face check could not be installed (%s)", e)
+
+
+def face_info(clip: Path, reference=None) -> dict:
+    """What the face check sees in a clip: {"score": how much it looks like the reference picture (1 = the same face),
+    "size": the face's share of the frame's width, ...}. Empty when it cannot be told."""
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            args = ["--video", str(clip), "--models", str(HOME / "faceid-models")]
+            if reference is not None:
+                ref = Path(tmp) / "ref.png"
+                reference.save(ref)
+                args += ["--reference", str(ref)]
+            done = subprocess.run(
+                [str(ENVS / "faceid" / "bin" / "python"), str(HOME / "face_runner.py"), *args],
+                capture_output=True, text=True, timeout=180, env=sound_env(),
+            )
+            return json.loads(done.stdout.strip().splitlines()[-1])
+    except Exception as e:
+        log.warning("face check failed (%s); keeping the clip", e)
+        return {}
+
+
+def face_score(reference, clip: Path) -> float | None:
+    """How much the person in the clip looks like the one in the picture (1 = the same face), or None when it cannot be told."""
+    return face_info(clip, reference).get("score")
+
+
+def render_video(job: dict) -> Path:
+    model, aspect = job["model"], job["aspect"]
     image = fetch_image(job["image_url"]) if job.get("image_url") else None
     width, height = SIZES[model][aspect]
     if image is not None:
@@ -280,8 +336,44 @@ def render_video(job: dict) -> Path:
         w, h = image.size
         width, height = (SIZES[model]["16:9"] if w > h * 1.15 else SIZES[model]["9:16"] if h > w * 1.15 else SIZES[model]["1:1"])
         image = fit_frame(image, width, height)
+    final = OUT / f"{job['id']}.mp4"
+    if image is None or FACE_RETRIES < 1 or not face_installed():
+        return render_video_once(job, image, width, height, int(job.get("seed") or time.time()), final)
+
+    base = int(job.get("seed") or time.time())
+    best: tuple[float, Path] | None = None
+    for attempt in range(FACE_RETRIES + 1):
+        path = final if attempt == 0 else OUT / f"{job['id']}.try{attempt}.mp4"
+        render_video_once(job, image, width, height, base + attempt * 7919, path)
+        score = face_score(image, path)
+        log.info("job %s, take %d: face match %s", job["id"], attempt + 1, "n/a" if score is None else f"{score:.2f}")
+        if score is None:
+            # Nothing to judge (no face, or the check could not run): the first take stands.
+            if best is None:
+                best = (0.0, path)
+            elif best[1] != path:
+                path.unlink(missing_ok=True)
+            break
+        if best is None or score > best[0]:
+            if best is not None and best[1] != path:
+                best[1].unlink(missing_ok=True)
+            best = (score, path)
+        else:
+            path.unlink(missing_ok=True)
+        job["face"] = round(best[0], 3)
+        if best[0] >= FACE_MIN:
+            break
+    if best[1] != final:
+        best[1].replace(final)
+    return final
+
+
+def render_video_once(job: dict, image, width: int, height: int, seed: int, path: Path) -> Path:
+    from diffusers.utils import export_to_video
+
+    model, prompt = job["model"], job["prompt"]
     frames = frames_for(model, float(job["seconds"]))
-    g = torch.Generator("cuda").manual_seed(int(job.get("seed") or time.time()) % (2**31))
+    g = torch.Generator("cuda").manual_seed(seed % (2**31))
 
     if model == "wan":
         pipe = PIPES.get("wan-i2v" if image is not None else "wan")
@@ -301,7 +393,6 @@ def render_video(job: dict) -> Path:
         kw = dict(prompt=prompt, negative_prompt=NEGATIVE, height=height, width=width, num_frames=frames, num_inference_steps=40, generator=g)
         out = run_pipe(pipe, 40, image=image, **kw) if image is not None else run_pipe(pipe, 40, **kw)
 
-    path = OUT / f"{job['id']}.mp4"
     export_to_video(out.frames[0], str(path), fps=FPS[model])
     return path
 
@@ -384,6 +475,7 @@ LATENTSYNC = HOME / "LatentSync"
 def audio_installed() -> dict:
     return {
         "lipsync": (ENVS / "latentsync" / "bin" / "python").exists() and (LATENTSYNC / "checkpoints" / "latentsync_unet.pt").exists(),
+        "face": face_installed(),
         "music": (ENVS / "acestep" / "bin" / "python").exists(),
     }
 
@@ -459,6 +551,13 @@ def render_lipsync(job: dict) -> Path:
             to_25fps(t / "in.mp4", t / "video.mp4")
             length = clip
         ff("-i", str(t / "in.audio"), "-af", f"apad,atrim=0:{length:.3f}", "-ar", "16000", "-ac", "1", str(t / "audio.wav"))
+        if face_installed():
+            # LatentSync redraws the mouth on a 512 px crop of the face: a face that is a fifth of the frame is stretched five times.
+            size = face_info(t / "video.mp4").get("size")
+            if size is None:
+                log.warning("lip sync %s: no face found in the clip, so the mouth will not be moved", job["id"])
+            else:
+                log.info("lip sync %s: the face is %.0f%% of the frame width%s", job["id"], size * 100, "" if size >= 0.28 else " (small: the mouth will look soft; the scene needs a closer shot)")
         out = OUT / f"{job['id']}.mp4"
         subprocess.run(
             [str(ENVS / "latentsync" / "bin" / "python"), "-m", "scripts.inference",
@@ -1014,6 +1113,7 @@ def warm_voice() -> None:
 
 load_jobs()
 threading.Thread(target=warm_voice, daemon=True).start()
+threading.Thread(target=install_face_check, daemon=True).start()
 threading.Thread(target=tunnel, daemon=True).start()
 threading.Thread(target=heartbeat, daemon=True).start()
 threading.Thread(target=worker, daemon=True).start()
