@@ -296,7 +296,10 @@ export function applyEdit(plan: ProductionPlan, edit: Edit, uploads: Pick<Studio
     return scene;
   });
 
-  const next: ProductionPlan = { ...plan, scenes };
+  /* The planner's ideas were about the plan as it was: gone once it is edited. */
+  const { suggestions: _ideas, ...rest } = plan;
+  void _ideas;
+  const next: ProductionPlan = { ...rest, scenes };
   if (cut) next.cut = cut;
   else delete next.cut;
   if (edit.aspect) next.aspect = edit.aspect;

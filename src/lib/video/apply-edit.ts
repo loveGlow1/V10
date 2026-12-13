@@ -182,7 +182,9 @@ export async function editVideo(input: {
 /* Whether an edit would leave the video exactly as it is. */
 function changesNothing(plan: ProductionPlan, edit: Edit, uploads: StudioAsset[]): boolean {
   const { plan: next, refilm, revoice } = applyEdit(plan, edit, uploads);
-  return !refilm.length && !revoice.length && JSON.stringify(next) === JSON.stringify(plan);
+  /* The planner's ideas are dropped by any edit; that alone is not a change. */
+  const bare = (p: ProductionPlan) => JSON.stringify({ ...p, suggestions: undefined });
+  return !refilm.length && !revoice.length && bare(next) === bare(plan);
 }
 
 /* An edit, made real as the next version. */

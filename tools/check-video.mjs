@@ -1276,6 +1276,47 @@ console.log("\nseparate takes film all at once");
   has(/INDEPENDENT_TAKES\.includes\(pipeline\)/.test(dr) && /set "continues": false on EVERY scene/.test(dr), "the planner is told that in a UGC video every scene is its own take and no scene continues");
 }
 
+console.log("\nideas to make a video better");
+{
+  const SG = await import(join(dir, "suggest.js"));
+  const sc = (n, o = {}) => ({ n, duration: 4, shot: "", visual: "a woman talking to camera in a kitchen", onScreenText: "", voiceover: "Short line.", motionPrompt: "a woman talking to camera", sound: "", engine: "avatar", ...o });
+  const plan = (scenes, extra = {}) => ({ ...L.normalizePlan({ title: "t", target: 20, aspect: "9:16", locks: {}, scenes: [] }, "ugc_influencer", {}), target: 20, music: "upbeat", cta: "Link in my bio", cut: { endCard: "Link in my bio", music: { source: "generated" } }, scenes, ...extra });
+  const broll = (n) => sc(n, { visual: "close-up of the green bottle on a desk", motionPrompt: "a bottle", engine: "video" });
+  const closing = (n) => sc(n, { voiceover: "Try it, link in my bio." });
+
+  const long = plan([sc(1), sc(2, { voiceover: "I filled it with ice this morning and look at it now still full of ice at the end of the whole long day" }), broll(3), closing(4)]);
+  const ids = (p, r) => SG.suggestionsFor(p, r ?? [], 9).map((x) => x.id);
+  has(ids(long).includes("long-line") && /Shorten scene 2's line/.test(SG.suggestionsFor(long, [], 9).find((x) => x.id === "long-line").label), "a voice line too long for its scene is suggested to shorten, naming the scene");
+  has(!ids(plan([sc(1), broll(2), broll(3), closing(4)])).includes("long-line"), "…and a line that fits is not");
+
+  has(ids(plan([sc(1), broll(2), broll(3), sc(4, { voiceover: "That is it." })], { cut: { music: { source: "generated" } } })).includes("cta") && !ids(plan([sc(1), broll(2), broll(3), closing(4)])).includes("cta"), "an ad that ends without a call to action is told to end on one; one that has it is not");
+
+  const talky = plan([sc(1), sc(2), sc(3), sc(4), closing(5)]);
+  const product = SG.suggestionsFor(talky, [], 9).find((x) => x.id === "product");
+  has(product && /scene [234]\b/.test(product.note) && !/scene [15]\b/.test(product.note), "a UGC that is nearly all talking is offered a product close-up in place of a middle talking scene (never the hook or the ending)");
+  has(!ids(plan([sc(1), broll(2), sc(3), broll(4), closing(5)])).includes("product"), "…and one with product shots in it is not");
+
+  const windy = plan([sc(1, { voiceover: "So I have been looking for a good water bottle for years now and I finally found the one that works for me" }), broll(2), broll(3), closing(4)]);
+  has(ids(windy).includes("hook"), "an opening line that is a paragraph is offered a sharper hook");
+
+  const planned = L.normalizePlan({ title: "t", improvements: [{ label: "Stronger hook", note: "Open scene 1 with the surprising result first, then the story." }, { label: "stronger HOOK", note: "A duplicate label is dropped entirely." }, { label: "", note: "No label is dropped too." }, { label: "Too short", note: "short" }, { label: "A", note: "B".repeat(400) }, { label: "C", note: "Third idea that is fine and long enough." }, { label: "D", note: "Fourth idea is beyond the limit of three." }], scenes: [{ duration: 4, visual: "x", motionPrompt: "x", voiceover: "Hi.", engine: "avatar" }] }, "ugc_influencer", {});
+  has(planned.suggestions.length === 3 && planned.suggestions[0].label === "Stronger hook" && planned.suggestions.every((x) => x.note.length <= 240 && !/\n/.test(x.note)), "the planner's own ideas are cleaned: at most three, no duplicates or empties, short, one line");
+  const withIdeas = plan([sc(1), broll(2), broll(3), closing(4)], { suggestions: [{ label: "Stronger hook", note: "Open scene 1 with the result first." }] });
+  has(SG.suggestionsFor(withIdeas, [], 3).some((x) => x.label === "Stronger hook" && x.note === "Open scene 1 with the result first."), "the planner's ideas are offered, and word for word what a tap will send");
+  const edited = ED.applyEdit(withIdeas, { reply: "", replan: false, scenes: [{ n: 1, action: "keep" }] });
+  has(!("suggestions" in edited.plan) && edited.plan.scenes.length === withIdeas.scenes.length, "an edited plan drops the planner's ideas, which were about the plan as it was");
+
+  const dr = readFileSync(join(root, "src/lib/video/director.ts"), "utf8");
+  const br = readFileSync(join(root, "src/app/api/video/[id]/board/route.ts"), "utf8");
+  const ws = readFileSync(join(root, "src/lib/video/workspace.ts"), "utf8");
+  const pp = readFileSync(join(root, "src/app/dashboard/components/workspace/PreviewPanel.tsx"), "utf8");
+  const ae = readFileSync(join(root, "src/lib/video/apply-edit.ts"), "utf8");
+  has(/IMPROVEMENTS: when you have written the plan, read it back/.test(dr) && /"improvements":\[\{"label":"","note":""\}\]/.test(dr) && /never pad it/.test(dr), "the planner reads its own plan back and lists up to three improvements, or none when it is strong");
+  has(/suggestions: suggestionsFor\(/.test(br) && /id="ideas"/.test(ws) && /detail:\{ask:String\(x\.note\)\.slice\(0,400\)\}/.test(ws) && /\$\('ideas'\)\.hidden=!sg\.length\|\|filming/.test(ws), "the board lists the ideas under the video (not while it is rendering), and a tap sends the instruction shown");
+  has(/typeof data\.detail\?\.ask === "string"/.test(pp) && /\.slice\(0, 400\)/.test(pp) && /bare\(next\) === bare\(plan\)/.test(ae), "the chat host passes a tap on as the person's own message, and an edit that changes nothing is still seen as nothing");
+  has(/Ideas to make it better: /.test(ws) && /suggestionsFor\(plan\.plan as unknown as ProductionPlan, \[\], 2\)/.test(ws), "the chat message names the ideas too");
+}
+
 console.log("\nthe creator's picture is never skipped silently");
 {
   const sr = readFileSync(join(root, "src/lib/video/start-render.ts"), "utf8");

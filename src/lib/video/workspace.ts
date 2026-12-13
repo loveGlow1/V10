@@ -32,6 +32,8 @@ import { falToken, verifyFalToken } from "./fal";
 import { editVideo, setSound } from "./apply-edit";
 import { soundCommand } from "./sound";
 import { wantsNarration } from "./director";
+import { suggestionsFor } from "./suggest";
+import type { ProductionPlan } from "./plan";
 import { planVideo } from "./plan-video";
 import { startRender } from "./start-render";
 
@@ -178,9 +180,12 @@ export async function startVideoTurn(input: {
       await finish(true, `Planned version ${plan.version} — ${scenes} scenes. ${why} Until then the preview plays the plan as text, without clips or voice.`);
       return;
     }
+    /* What would make it better, said once, where the person already is; the board offers each as a tap. */
+    const ideas = suggestionsFor(plan.plan as unknown as ProductionPlan, [], 2).filter((idea) => idea.id !== "music");
+    const ideaLine = ideas.length ? ` Ideas to make it better: ${ideas.map((idea) => `"${idea.label}"`).join(", ")} — they are under the video when it is made.` : "";
     await finish(
       true,
-      `${first ? "Planned" : "Changed"} — version ${plan.version}, ${scenes} scenes. The clips are generating now and appear in the preview as each one lands, usually 2–4 minutes. Tell me anything to change.`,
+      `${first ? "Planned" : "Changed"} — version ${plan.version}, ${scenes} scenes. The clips are generating now and appear in the preview as each one lands, usually 2–4 minutes.${ideaLine} Tell me anything to change.`,
     );
   });
 
@@ -255,6 +260,7 @@ h1{margin:4px 0 10px;font-size:22px;line-height:1.25;overflow-wrap:anywhere;lett
 .step.fail{color:#fca5a5;border-color:#4c1d1d}
 @keyframes r{to{transform:rotate(360deg)}}
 #note{margin:-4px 0 14px;color:var(--mute);font-size:12.5px}
+.ideas{margin:0 0 16px;padding:12px;border:1px solid var(--line);border-radius:14px;background:#111114}.ideas>b{display:block;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--mute);margin:0 0 8px}.idea{display:block;width:100%;text-align:left;margin:0 0 6px;padding:9px 12px;border:1px solid #2a2a30;border-radius:10px;background:#18181c;color:var(--ink,#f4f4f5);cursor:pointer;font:inherit;min-height:40px}.idea:last-child{margin-bottom:0}.idea:hover{border-color:#3f3f46}.idea strong{display:block;font-size:13.5px}.idea span{display:block;margin-top:2px;font-size:12px;color:var(--mute);line-height:1.35}.idea:disabled{opacity:.55;cursor:default}
 /* Scene tiles */
 .grid{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(var(--tile,180px),1fr))}
 .tile{position:relative;border-radius:14px;overflow:hidden;background:#141418;border:1px solid var(--line);cursor:default;isolation:isolate}
@@ -315,6 +321,7 @@ h2{margin:6px 0 10px;font-size:13px;color:var(--mute);font-weight:600;letter-spa
 <div class="pbar" id="pbar"><button class="play" id="play" aria-label="Play">▶</button><div class="track"><i id="prog"></i></div><span class="time" id="time">0s</span></div>
 <audio id="voice"></audio></div>
 <div id="final" hidden><video id="finalv" controls playsinline style="width:100%;max-height:70vh;border-radius:16px;background:#000"></video><p style="margin:12px 0 0;text-align:center"><a id="finaldl" class="dl" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;height:42px;padding:0 20px;border-radius:999px;background:var(--accent);color:#111;font-weight:700;text-decoration:none">Download MP4</a></p><div id="exports" class="exports"></div><div class="sound" id="sound"><span>Sound</span><div class="seg" role="group" aria-label="Sound"><button data-s="voiceover">Voice-over</button><button data-s="original">Original</button><button data-s="mix">Both</button><button data-s="none">No sound</button></div><p id="soundnote"></p></div></div>
+<div class="ideas" id="ideas" hidden><b>Ideas to make it better</b><div id="ideaslist"></div></div>
 <h2 id="sh" hidden>Scenes</h2><div class="grid" id="grid"></div>
 <p class="empty" id="empty" hidden>Describe your video in the chat to plan it.</p>
 </div>
@@ -496,6 +503,21 @@ h2{margin:6px 0 10px;font-size:13px;color:var(--mute);font-weight:600;letter-spa
       if(!pending&&(!asking||Date.now()-asking>120000)){$('retry').disabled=false;$('retry').innerHTML='&#8635; Try again'}
       note=failed&&!done?'Nothing was charged for the scenes that failed.':note}
     $('note').textContent=note;$('note').hidden=!note;
+    /* What would make it better (suggest.ts): one tap sends it to the chat as the person's own message, and the plan is changed. */
+    var sg=state.suggestions||[];
+    $('ideas').hidden=!sg.length||filming;
+    if(sg.length&&!filming){
+      var sk=sg.map(function(x){return x.id}).join('|');
+      if($('ideaslist').getAttribute('data-k')!==sk){
+        $('ideaslist').innerHTML=sg.map(function(x,i){return'<button class="idea" data-i="'+i+'"><strong>'+esc(x.label)+'</strong><span>'+esc(x.note)+'</span></button>'}).join('');
+        $('ideaslist').setAttribute('data-k',sk);
+        document.querySelectorAll('.idea').forEach(function(b){b.addEventListener('click',function(){
+          var x=sg[+b.getAttribute('data-i')];if(!x||(asking&&Date.now()-asking<120000))return;
+          asking=Date.now();document.querySelectorAll('.idea').forEach(function(o){o.disabled=true});
+          try{parent.postMessage({source:'quickstark-preview',state:'ask',detail:{ask:String(x.note).slice(0,400)}},'*')}catch(e){}
+          setTimeout(load,2500)})});
+      }else if(!asking||Date.now()-asking>120000){document.querySelectorAll('.idea').forEach(function(o){o.disabled=false})}
+    }
     $('steps').innerHTML=started||state.final?steps():'';
     /* A script nobody has sent to generate yet: one button, not a dead card. */
     $('ready').hidden=started||Boolean(state.final);

@@ -644,7 +644,7 @@ export default function PreviewPanel({
     if (!project?.id || project.intent !== "video") return;
     const projectId = project.id;
     function onMessage(event: MessageEvent) {
-      const data = event.data as { source?: string; state?: string; detail?: { sound?: unknown; generate?: unknown; wake?: unknown; retry?: unknown } } | null;
+      const data = event.data as { source?: string; state?: string; detail?: { sound?: unknown; generate?: unknown; wake?: unknown; retry?: unknown; ask?: unknown } } | null;
       if (!data || data.source !== "quickstark-preview") return;
       if (event.source !== frameRef.current?.contentWindow) return;
       if (data.state !== "ask") return;
@@ -656,6 +656,12 @@ export default function PreviewPanel({
       /* The board's Generate button: a fixed message, which renders the plan as it is. */
       if (data.detail?.generate === true) {
         askChat({ projectId, texts: ["Generate it"] });
+        return;
+      }
+      /* A tap on one of the board's ideas: its instruction goes to the chat as the person's own message,
+         so the editor changes the video as it would for anything they typed. */
+      if (typeof data.detail?.ask === "string" && data.detail.ask.trim()) {
+        askChat({ projectId, texts: [data.detail.ask.trim().slice(0, 400)] });
         return;
       }
       /* The board's Try again: makes again only what failed — a scene, a voice
