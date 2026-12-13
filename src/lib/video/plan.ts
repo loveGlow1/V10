@@ -105,6 +105,9 @@ export type Cut = {
   continuity?: boolean;
 };
 
+/** One improvement the planner suggests for its own plan: a short button label, and the instruction a tap sends. */
+export type PlanSuggestion = { label: string; note: string };
+
 export type ProductionPlan = {
   pipeline: PipelineId;
   title: string;
@@ -128,6 +131,8 @@ export type ProductionPlan = {
   characters?: PlanCharacter[];
   /** Uploaded clips (and pictures) whose look, setting and people every generated scene matches: their frames go with each scene as references. */
   referenceClips?: string[];
+  /** What the planner would improve in its own plan, if anything (at most three). Dropped when the plan is edited. */
+  suggestions?: PlanSuggestion[];
 };
 
 export type QaIssue = { scene: number | null; issue: string; repaired: boolean };
@@ -295,7 +300,22 @@ export function normalizePlan(raw: unknown, pipeline: PipelineId, answers: Recor
     ...(normalizeCut(r.cut) ? { cut: normalizeCut(r.cut) } : {}),
     ...(cast.length ? { characters: cast } : {}),
     ...(referenceClipsOf(r.referenceClips).length ? { referenceClips: referenceClipsOf(r.referenceClips) } : {}),
+    ...(suggestionsOf(r.improvements).length ? { suggestions: suggestionsOf(r.improvements) } : {}),
   };
+}
+
+/** The planner's improvement ideas, cleaned: at most three, each a short label and a one-line instruction. Pure. */
+export function suggestionsOf(value: unknown): PlanSuggestion[] {
+  if (!Array.isArray(value)) return [];
+  const line = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+  const out: PlanSuggestion[] = [];
+  for (const entry of value) {
+    const e = (entry && typeof entry === "object" ? entry : {}) as Record<string, unknown>;
+    const label = line(e.label, 40);
+    const note = line(e.note, 240);
+    if (label && note.length >= 12 && !out.some((x) => x.label.toLowerCase() === label.toLowerCase())) out.push({ label, note });
+  }
+  return out.slice(0, 3);
 }
 
 /** At most four upload ids, each once. Pure. */
