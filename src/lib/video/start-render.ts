@@ -40,6 +40,7 @@ import { awaitProvider, renderLinks } from "@/lib/video/continuity";
 import { LOOK_NOTE, lookFrames } from "@/lib/video/look";
 import { releaseWaiting } from "@/lib/video/continuity-release";
 import { speaksOnCamera, type ProductionPlan } from "@/lib/video/plan";
+import { readyGpu } from "@/lib/gpu-engine";
 import { madeLibrary, reuseMade, type Library, type MadeRow } from "@/lib/video/reuse";
 import { clipPrompt, dispatchJobs, engineOf, jobCost, jobsFor, languageFor, type RenderJob } from "@/lib/video/render";
 
@@ -234,6 +235,10 @@ export async function startRender(
 
   /* The creator keyframe, once per version, before any on-camera clip. */
   const writer = createSupabaseServiceClient();
+  /* Clips are filmed on the GPU box, which sleeps when idle: wake it, and wait
+     for it, before anything is sent — otherwise every clip goes to a dead
+     address and the cut falls back to the last clips made. */
+  if (jobs.some((job) => job.kind === "clip")) await readyGpu();
   /* The cast's reference pictures, read for this video's owner only. */
   const pictures = plan.characters?.length ? await castPictures(writer ?? supabase, userId, plan.characters.map((c) => c.id)) : {};
   const keyframe =

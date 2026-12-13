@@ -335,6 +335,37 @@ export async function wakeGpu(): Promise<{ ok: true; power: GpuPower } | { ok: f
   }
 }
 
+/**
+ * Makes sure the box is up before work is sent to it: wakes it when it is
+ * stopped and waits (up to `waitMs`) for its server to answer. Without this,
+ * a render started while it sleeps — a rework asked in the chat, say — sent
+ * every clip to a dead address, and the cut fell back to the last clips made
+ * before: the very ones the rework was meant to replace.
+ *
+ * "off" when there is no GPU engine or nothing to wake it with, "ready" once it
+ * answers, "waking" when it has been started and is still coming up (what was
+ * sent then fails, and says so, and a retry finds it up).
+ */
+export async function readyGpu(waitMs = 200_000, pollMs = 8_000): Promise<"off" | "ready" | "waking"> {
+  if (!gpuConfigured()) return "off";
+  let power = await gpuPower();
+  if (power === "ready") return "ready";
+  if (!gpuWakeable()) return "off";
+  if (power === "stopped" || power === "unknown") {
+    const woke = await wakeGpu();
+    if (!woke.ok) return "off";
+  }
+  const until = Date.now() + waitMs;
+  while (Date.now() < until) {
+    await new Promise((resolve) => setTimeout(resolve, pollMs));
+    powerCache = null;
+    baseCache = null;
+    power = await gpuPower();
+    if (power === "ready") return "ready";
+  }
+  return "waking";
+}
+
 /* ── Live progress ──────────────────────────────────────────────────────── */
 
 export type GpuQueue = { current: { id: string; ids?: string[]; step: number; total: number; elapsed: number } | null; waiting: string[] };
