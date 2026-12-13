@@ -1236,5 +1236,13 @@ console.log("\na face big enough to lip sync");
   has(/the face is %\.0f%% of the frame width/.test(gs) && /no face found in the clip, so the mouth will not be moved/.test(gs), "every lip-sync job logs how big the face is (and says so when there is none), so a soft mouth has a number to look at");
 }
 
+console.log("\nthe board on a phone");
+{
+  const ws = readFileSync(join(root, "src/lib/video/workspace.ts"), "utf8");
+  has(/'260px':'150px'/.test(ws), "portrait scene tiles are narrow enough for two across a 320–390 px phone (one per row made seven scenes seven screens of scrolling)");
+  has(/@media \(pointer:coarse\),\(max-width:600px\)\{\.seg button\{height:40px/.test(ws), "the sound buttons are touch-sized on a phone");
+  has(/\.chip\.model\{[^}]*display:block;line-height:22px;[^}]*text-overflow:ellipsis/.test(ws), "a tile's model label ends in an ellipsis rather than being cut off");
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
