@@ -302,21 +302,29 @@ def install_face_check() -> None:
         log.warning("face check could not be installed (%s)", e)
 
 
-def face_score(reference, clip: Path) -> float | None:
-    """How much the person in the clip looks like the one in the picture (1 = the same face), or None when it cannot be told."""
+def face_info(clip: Path, reference=None) -> dict:
+    """What the face check sees in a clip: {"score": how much it looks like the reference picture (1 = the same face),
+    "size": the face's share of the frame's width, ...}. Empty when it cannot be told."""
     try:
         with tempfile.TemporaryDirectory() as tmp:
-            ref = Path(tmp) / "ref.png"
-            reference.save(ref)
+            args = ["--video", str(clip), "--models", str(HOME / "faceid-models")]
+            if reference is not None:
+                ref = Path(tmp) / "ref.png"
+                reference.save(ref)
+                args += ["--reference", str(ref)]
             done = subprocess.run(
-                [str(ENVS / "faceid" / "bin" / "python"), str(HOME / "face_runner.py"),
-                 "--reference", str(ref), "--video", str(clip), "--models", str(HOME / "faceid-models")],
+                [str(ENVS / "faceid" / "bin" / "python"), str(HOME / "face_runner.py"), *args],
                 capture_output=True, text=True, timeout=180, env=sound_env(),
             )
-            return json.loads(done.stdout.strip().splitlines()[-1]).get("score")
+            return json.loads(done.stdout.strip().splitlines()[-1])
     except Exception as e:
         log.warning("face check failed (%s); keeping the clip", e)
-        return None
+        return {}
+
+
+def face_score(reference, clip: Path) -> float | None:
+    """How much the person in the clip looks like the one in the picture (1 = the same face), or None when it cannot be told."""
+    return face_info(clip, reference).get("score")
 
 
 def render_video(job: dict) -> Path:
@@ -543,6 +551,13 @@ def render_lipsync(job: dict) -> Path:
             to_25fps(t / "in.mp4", t / "video.mp4")
             length = clip
         ff("-i", str(t / "in.audio"), "-af", f"apad,atrim=0:{length:.3f}", "-ar", "16000", "-ac", "1", str(t / "audio.wav"))
+        if face_installed():
+            # LatentSync redraws the mouth on a 512 px crop of the face: a face that is a fifth of the frame is stretched five times.
+            size = face_info(t / "video.mp4").get("size")
+            if size is None:
+                log.warning("lip sync %s: no face found in the clip, so the mouth will not be moved", job["id"])
+            else:
+                log.info("lip sync %s: the face is %.0f%% of the frame width%s", job["id"], size * 100, "" if size >= 0.28 else " (small: the mouth will look soft; the scene needs a closer shot)")
         out = OUT / f"{job['id']}.mp4"
         subprocess.run(
             [str(ENVS / "latentsync" / "bin" / "python"), "-m", "scripts.inference",
