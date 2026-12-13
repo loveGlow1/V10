@@ -124,6 +124,25 @@ A stopped box keeps its disk, models and port address; only storage is billed.
   of the rest; the app's board shows it per scene. Reading it never counts as
   use, so an open board does not keep the box awake.
 
+## Updating (nothing to do)
+
+The box updates itself: each time the service starts — including every time
+the app wakes the box — `update.sh` runs first (`ExecStartPre`). It
+fast-forwards `~/V10` to `main`, copies `server.py` and `music_runner.py` into
+`~/qs-gpu` if they parse, and installs new `requirements.txt` entries. It never
+stops the server from starting: with no GitHub, a dirty checkout or a file that
+does not parse, it keeps what is installed. Look at what it did with
+`sudo journalctl -u qs-gpu | grep '\[update\]'`.
+
+Turn it on once, on a box that was set up before this existed:
+
+```bash
+cd ~/V10 && git pull -q && bash gpu/enable-auto-update.sh && sudo systemctl restart qs-gpu
+```
+
+To turn it off: `sudo rm /etc/systemd/system/qs-gpu.service.d/auto-update.conf && sudo systemctl daemon-reload`.
+A box that stays up for days only updates when it next starts.
+
 ## Restarting safely
 
 A restart (`systemctl restart qs-gpu`, an update) takes no new job, lets the
