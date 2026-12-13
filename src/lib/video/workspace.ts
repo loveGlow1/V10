@@ -496,7 +496,7 @@ h2{margin:6px 0 10px;font-size:13px;color:var(--mute);font-weight:600;letter-spa
       :failed?(failed===1?'One scene':failed+' scenes')+' couldn\\u2019t be made \\u2014 ask in the chat to try '+(failed===1?'it':'them')+' again.':'';
     var lf=linesFailed();
     /* A clip that failed only because the box was still booting: tried once more, by itself, when it answers. */
-    if(lf&&gpuUp()&&!autoTried&&(!asking||Date.now()-asking>120000)&&(state.renders||[]).some(function(r){var e=String(r.error||'');return r.status==='failed'&&e.indexOf('GPU box')>=0&&e.indexOf('answer')>=0})){autoTried=true;retry()}
+    if(lf&&!filming&&gpuUp()&&!autoTried&&(!asking||Date.now()-asking>120000)&&(state.renders||[]).some(function(r){var e=String(r.error||'');return r.status==='failed'&&e.indexOf('GPU box')>=0&&e.indexOf('answer')>=0})){autoTried=true;retry()}
     var why=!filming&&((!state.final&&failed)||lf)?reasons():[];
     $('why').hidden=!why.length;
     if(why.length){$('whytitle').textContent=!failed&&lf?'Some sound couldn\\u2019t be made':done?'Some scenes couldn\\u2019t be made':'Why this video couldn\\u2019t be generated';var wl=why.join('');if($('whylist').getAttribute('data-k')!==wl){$('whylist').innerHTML=wl;$('whylist').setAttribute('data-k',wl)}

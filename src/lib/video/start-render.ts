@@ -28,7 +28,7 @@ import { type Aspect, type ClipEngine, canSpeak, providerOf, routeClip, tierFrom
 import { cutCost, readiness, renderCost } from "@/lib/video/engines";
 import { creditsLabel } from "@/lib/video/pricing";
 import { n8nPausedUntil } from "@/lib/video/credit";
-import { ensureKeyframe, ensureSceneFrame, wantsKeyframe } from "@/lib/video/frames";
+import { ensureKeyframe, ensureSceneFrame, keyframeMakerCount, wantsKeyframe } from "@/lib/video/frames";
 import { clipWebhookUrl, speak, submitClip } from "@/lib/video/providers";
 import { landResult } from "@/lib/video/results";
 import { exportIsFree } from "@/lib/video/free-exports";
@@ -241,10 +241,18 @@ export async function startRender(
   if (jobs.some((job) => job.kind === "clip")) await readyGpu();
   /* The cast's reference pictures, read for this video's owner only. */
   const pictures = plan.characters?.length ? await castPictures(writer ?? supabase, userId, plan.characters.map((c) => c.id)) : {};
-  const keyframe =
-    writer && wantsKeyframe(plan, (refs ?? []).some((asset) => asset.kind === "person"))
-      ? await ensureKeyframe(writer, { userId, videoId: id, version, plan })
-      : null;
+  const needsKeyframe = Boolean(writer) && wantsKeyframe(plan, (refs ?? []).some((asset) => asset.kind === "person"));
+  let keyframeWhy = "";
+  const keyframe = needsKeyframe && writer ? await ensureKeyframe(writer, { userId, videoId: id, version, plan, onError: (reason) => (keyframeWhy = reason) }) : null;
+  /* No picture of the creator, though a still maker is connected: on a box that
+     has just woken, the picture model is still loading from disk and the first
+     request times out. Filming the talking scenes from text now would make a
+     different person in every one of them, with nothing to say so — so they
+     are not made yet, and say why; the board tries again by itself (the box is
+     warm by then). A retry that still has no picture goes ahead from text, so
+     nothing waits forever. */
+  const noCreatorYet = needsKeyframe && !keyframe && keyframeMakerCount() > 0 && body.retryFailed !== true && body.onlyMissing !== true;
+  if (needsKeyframe && !keyframe) console.warn(`video ${id} v${version}: no creator keyframe (${keyframeWhy || "no still maker answered"})${noCreatorYet ? "; talking scenes wait for a retry" : "; filming from text"}`);
 
   /* The look of the person's footage, when they marked a clip as the reference. */
   const look = writer ? await lookFrames(writer, plan) : [];
@@ -312,6 +320,13 @@ export async function startRender(
       /* The characters' own pictures first, then the look of the person's footage (look.ts). */
       const references = scene && !scene.source ? [...refPlan.images, ...look].slice(0, 9) : refPlan.images;
       let frame: string | null = refPlan.images[0] ?? firstFrameUrl ?? (scene?.engine === "avatar" ? keyframe : null);
+      /* The talking scenes wait for the creator's picture (see noCreatorYet). */
+      if (noCreatorYet && scene?.engine === "avatar" && !scene.source && !frame) {
+        const reason = "The GPU box didn't answer in time to draw the creator's picture — it is still warming up, so this scene was not made from text (it would be a different person). Trying again.";
+        await fail(job, reason);
+        sent.push({ job, ok: false, error: reason });
+        return;
+      }
       let chain = routeClip({ pipeline: plan.pipeline, aspect: plan.aspect as Aspect, fromFrame: Boolean(frame), tier, skip, references: references.length > 0 });
       /* No connected engine can film this scene from text at this shape:
          make a still of it and animate that (frames.ts). */
