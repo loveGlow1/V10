@@ -39,7 +39,7 @@ import { randomUUID } from "node:crypto";
 
 import { productionEngine, productionTier, wantsMusic } from "./engines";
 import { FAL, falToken, falWebhookUrl, jobKey, submitFal, type FalJob } from "./fal";
-import type { ProductionPlan } from "./plan";
+import { speaksOnCamera, type ProductionPlan } from "./plan";
 import { mediaSeconds } from "./probe";
 
 type Row = { scene: number | null; engine: string; status: string; output_path: string | null };
@@ -238,7 +238,10 @@ export async function advance(service: SupabaseClient, videoId: string, version:
     /* 1 and 2: per on-camera scene. */
     let person: string | null = null;
     for (const scene of plan.scenes) {
+      /* A clone's presenter is always its talking portrait; otherwise only a
+         scene that shows someone saying the line is lip-synced (plan.ts). */
       if (scene.engine !== "avatar" || find(scene.n, "avatar")) continue;
+      if (!clone && !speaksOnCamera(scene)) continue;
       const voice = find(scene.n, "voice");
       if (voice?.status !== "done") continue;
       const audioUrl = await signedUrl(service, voice.output_path);

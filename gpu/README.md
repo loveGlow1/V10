@@ -103,6 +103,13 @@ A stopped box keeps its disk, models and port address; only storage is billed.
   default 10; `1` for one at a time). A batch too big for memory splits in
   half until it fits. The app starts every scene at once; only a scene that
   says it carries straight on waits for the one before.
+- **Lip sync (LatentSync 1.6):** the clip's missing frames (16 fps to the
+  25 it works in) are made by motion interpolation, not repeated, so the face
+  and mouth move smoothly. A line up to 1.6× its clip slows the clip to fit
+  before the mouth is drawn (`GPU_LIPSYNC_MAX_SLOW`); a longer one loops it.
+  It runs 30 steps at guidance 2.0 (`GPU_LIPSYNC_STEPS`,
+  `GPU_LIPSYNC_GUIDANCE`); `GPU_LIPSYNC_DEEPCACHE=1` is about twice as fast
+  with a softer mouth.
 - `GET /v1/queue` says which job is on the GPU, at which step, and the order
   of the rest; the app's board shows it per scene. Reading it never counts as
   use, so an open board does not keep the box awake.

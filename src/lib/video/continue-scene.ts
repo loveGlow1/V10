@@ -25,7 +25,7 @@ import { CONTINUE_FRAME_NOTE, CONTINUE_NOTE, awaitedScene, frameAtArgs, lastFram
 import { frameFor } from "./frames";
 import { LOOK_NOTE, lookFrames } from "./look";
 import { downloadTo, runFfmpeg } from "./media-files";
-import type { ProductionPlan, SceneSource } from "./plan";
+import { speaksOnCamera, type ProductionPlan, type SceneSource } from "./plan";
 import { signedUrl } from "./production";
 import { clipWebhookUrl, submitClip } from "./providers";
 import { clipPrompt } from "./render";
@@ -135,7 +135,7 @@ export async function continueScene(service: SupabaseClient, input: { videoId: s
     const references = own.length ? withLastFrame(own, lastFrame) : [];
     const frame = lastFrame ?? own[0] ?? (await frameFor(service, { userId, videoId, version, plan, scene }));
     const note = lastFrame ? (references.length ? CONTINUE_NOTE : CONTINUE_FRAME_NOTE) : "";
-    const prompt = `${castPrompt(clipPrompt(scene.motionPrompt || scene.visual), cast, refPlan)}${look.length && references.length ? ` ${LOOK_NOTE}` : ""}${note ? ` ${note}` : ""}`;
+    const prompt = `${castPrompt(clipPrompt(scene.motionPrompt || scene.visual, { lipSynced: speaksOnCamera(scene) }), cast, refPlan)}${look.length && references.length ? ` ${LOOK_NOTE}` : ""}${note ? ` ${note}` : ""}`;
     const answers = (video.answers ?? {}) as Record<string, string>;
     const chain: ClipEngine[] = routeClip({
       pipeline: plan.pipeline,
