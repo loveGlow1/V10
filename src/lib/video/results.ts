@@ -26,7 +26,7 @@ import { frameFor } from "./frames";
 import { castPrompt, castVoice, planReferences, sceneCast } from "./cast";
 import { castPictures } from "./characters";
 import { releaseWaiting } from "./continuity-release";
-import type { ProductionPlan } from "./plan";
+import { speaksOnCamera, type ProductionPlan } from "./plan";
 import { advance } from "./production";
 import { clipWebhookUrl, speak, submitClip } from "./providers";
 import { VOICE_COST, clipPrompt, languageFor, voiceIdFor } from "./render";
@@ -149,7 +149,7 @@ export async function retryClip(
   for (const engine of next) {
     const sent = await submitClip(
       engine,
-      { prompt: castPrompt(clipPrompt(scene.motionPrompt || scene.visual), cast, refPlan), seconds: scene.duration, aspect: plan.aspect as Aspect, imageUrl: frame, references, key: `${input.videoId}:${input.version}:${input.n}:${engine}` },
+      { prompt: castPrompt(clipPrompt(scene.motionPrompt || scene.visual, { lipSynced: speaksOnCamera(scene) }), cast, refPlan), seconds: scene.duration, aspect: plan.aspect as Aspect, imageUrl: frame, references, key: `${input.videoId}:${input.version}:${input.n}:${engine}` },
       clipWebhookUrl(input.origin, input.videoId, input.version, input.n, engine),
     );
     if (sent.ok) {

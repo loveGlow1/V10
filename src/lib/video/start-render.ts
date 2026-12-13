@@ -39,7 +39,7 @@ import { castPictures } from "@/lib/video/characters";
 import { awaitProvider, renderLinks } from "@/lib/video/continuity";
 import { LOOK_NOTE, lookFrames } from "@/lib/video/look";
 import { releaseWaiting } from "@/lib/video/continuity-release";
-import type { ProductionPlan } from "@/lib/video/plan";
+import { speaksOnCamera, type ProductionPlan } from "@/lib/video/plan";
 import { madeLibrary, reuseMade, type Library, type MadeRow } from "@/lib/video/reuse";
 import { clipPrompt, dispatchJobs, engineOf, jobCost, jobsFor, languageFor, type RenderJob } from "@/lib/video/render";
 
@@ -328,7 +328,7 @@ export async function startRender(
         }
         const result = await submitClip(
           engine,
-          { prompt: scene ? `${castPrompt(clipPrompt(scene.motionPrompt || scene.visual), cast, refPlan)}${look.length && references.length > refPlan.images.length ? ` ${LOOK_NOTE}` : ""}` : job.prompt, seconds: scene?.duration ?? job.duration, aspect: plan.aspect as Aspect, imageUrl: frame, references, key: `${id}:${version}:${job.n}:${engine}` },
+          { prompt: scene ? `${castPrompt(clipPrompt(scene.motionPrompt || scene.visual, { lipSynced: speaksOnCamera(scene) }), cast, refPlan)}${look.length && references.length > refPlan.images.length ? ` ${LOOK_NOTE}` : ""}` : job.prompt, seconds: scene?.duration ?? job.duration, aspect: plan.aspect as Aspect, imageUrl: frame, references, key: `${id}:${version}:${job.n}:${engine}` },
           clipWebhookUrl(origin, id, version, job.n, engine),
         );
         if (result.ok) {

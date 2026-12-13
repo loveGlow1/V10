@@ -226,6 +226,18 @@ export function routeScene(pipeline: PipelineId, asked: unknown, scene: Pick<Sce
   return spec.defaultEngine;
 }
 
+/**
+ * Whether a scene is lip-synced: it is on the avatar engine, it has a line,
+ * and it shows someone saying it. The UGC pipeline puts every scene on the
+ * avatar engine by default, product shots too — a mouth drawn onto a logo or
+ * a hand holding a phone is worse than none, so those play clean under the
+ * voice-over (with its captions) instead. Pure.
+ */
+export function speaksOnCamera(scene: Pick<Scene, "engine" | "voiceover" | "visual" | "shot" | "motionPrompt">): boolean {
+  if (scene.engine !== "avatar" || !scene.voiceover?.trim()) return false;
+  return /\b(talks?|talking|speaks?|speaking|says|saying|to (the )?camera|into (the )?camera|at (the )?camera|presenter|presents|creator|influencer|host|talking head|selfie|vlog\w*|explains?|explaining|tells?|telling|reacts?|reacting|testimonial|interview\w*)\b/i.test(`${scene.visual} ${scene.shot ?? ""} ${scene.motionPrompt ?? ""}`);
+}
+
 /** Reads what the model wrote into a plan, whatever it left out. Never throws. */
 export function normalizePlan(raw: unknown, pipeline: PipelineId, answers: Record<string, string>): ProductionPlan {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;

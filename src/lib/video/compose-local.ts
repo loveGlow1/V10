@@ -78,13 +78,16 @@ export const cutFor = (plan: Pick<ProductionPlan, "scenes" | "cut" | "aspect" | 
    longer, the clip's own when its own sound is what is heard — and a clip
    shorter than that is slowed to fit (up to 1.4×, which reads as natural
    motion) before its last frame is held. Pure. */
-export function sceneTiming(input: { planned: number; clip: number; voice: number; ownSound: boolean }): { seconds: number; stretch: number } {
+export function sceneTiming(input: { planned: number; clip: number; voice: number; ownSound: boolean; synced?: boolean }): { seconds: number; stretch: number } {
   const clip = input.clip > 0 ? input.clip : input.planned;
   let seconds = Math.max(1, input.planned || 3);
   if (input.voice) seconds = Math.max(seconds, input.voice + 0.45);
   if (input.ownSound) seconds = Math.max(seconds, clip);
   seconds = Math.round(seconds * 1000) / 1000;
-  const stretch = Math.min(1.4, Math.max(1, seconds / clip));
+  /* A lip-synced clip plays at its own speed: its sound is in it, so slowing
+     the picture would put the mouth behind the words. A shorter one holds its
+     last frame instead. */
+  const stretch = input.synced ? 1 : Math.min(1.4, Math.max(1, seconds / clip));
   return { seconds, stretch };
 }
 
@@ -299,7 +302,7 @@ async function cutScenes(ctx: Cutting, scenes: ProductionPlan["scenes"], name: s
       } else if (still) {
         seconds = Math.max(1, Number(scene.duration) || 4, voiceSeconds ? voiceSeconds + 0.45 : 0);
       } else {
-        ({ seconds, stretch } = sceneTiming({ planned: Number(scene.duration) || 3, clip: clip.seconds, voice: voiceSeconds, ownSound: Boolean(ownSound) && !hasVoice }));
+        ({ seconds, stretch } = sceneTiming({ planned: Number(scene.duration) || 3, clip: clip.seconds, voice: voiceSeconds, ownSound: Boolean(ownSound) && !hasVoice, synced: Boolean(talking) }));
       }
 
       /* Words on the frame. A title card is large on a dark screen;

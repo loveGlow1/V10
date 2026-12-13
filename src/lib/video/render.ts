@@ -20,7 +20,7 @@ import { WEBHOOK_TOKEN_HEADER } from "@/lib/n8n";
 
 import { CLIP_COST, VOICE_COST } from "./engines";
 import { castVoice } from "./cast";
-import { MAX_CLIP_SECONDS, usesVoice, type ProductionPlan } from "./plan";
+import { MAX_CLIP_SECONDS, speaksOnCamera, usesVoice, type ProductionPlan } from "./plan";
 
 export { CLIP_COST, VOICE_COST, MAX_CLIP_SECONDS };
 
@@ -83,8 +83,14 @@ export function withoutBrandLettering(prompt: string): string {
   return (kept.length ? kept.join(" ") : prompt.replace(/quick ?stark(\.ai)?/gi, "")).trim();
 }
 export const NO_SPEECH = "No dialogue: nobody talks, mouths words or mumbles; natural ambient sound only.";
-export function clipPrompt(prompt: string): string {
-  const rules = `${NO_LETTERING} ${NO_SPEECH}`;
+/* A scene that will be lip-synced (engine "avatar") is filmed for it: the
+   lip sync redraws the mouth on a face it can see, so the speaker faces the
+   camera, close, steady and well lit, and talks — the jaw and head move as in
+   speech, and the redrawn mouth fits them. */
+export const LIPSYNC_FRAMING = "Framed for lip sync: the speaker faces the camera in a steady medium close-up (chest up), face and mouth fully visible and evenly lit, talking naturally to camera with small head movements; nothing covers the mouth, no turning away, no fast camera moves.";
+
+export function clipPrompt(prompt: string, opts: { lipSynced?: boolean } = {}): string {
+  const rules = opts.lipSynced ? `${NO_LETTERING} ${LIPSYNC_FRAMING}` : `${NO_LETTERING} ${NO_SPEECH}`;
   return `${withoutBrandLettering(prompt).slice(0, 2000 - rules.length - 1)} ${rules}`;
 }
 
@@ -116,7 +122,7 @@ export function jobsFor(plan: ProductionPlan, answers: Record<string, string>, o
       kind: "clip",
       n: scene.n,
       duration: Math.min(MAX_CLIP_SECONDS, Math.max(4, scene.duration)),
-      prompt: clipPrompt(scene.motionPrompt || scene.visual),
+      prompt: clipPrompt(scene.motionPrompt || scene.visual, { lipSynced: speaksOnCamera(scene) }),
       /* Photo → Video animates the photo itself: it is the first frame. */
       ...(opts.firstFrameUrl ? { imageUrl: opts.firstFrameUrl } : {}),
     });

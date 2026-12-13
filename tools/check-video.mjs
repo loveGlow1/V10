@@ -106,7 +106,7 @@ has(cloneLong.plan.scenes.length === 1, "a clone's presenter scene stays whole �
 const narratedJobs = R.jobsFor(L.normalizePlan({ scenes: [{ duration: 5, visual: "a", voiceover: "Hi there.", motionPrompt: "creator smiles" }, { duration: 5, visual: "b", motionPrompt: "logo spins" }] }, "ugc_influencer", {}), {});
 const clips = narratedJobs.filter((j) => j.kind === "clip");
 has(clips.every((j) => j.prompt.includes(R.NO_LETTERING)), "every clip is asked for no lettering of its own — the captions are added at the cut");
-has(clips.every((j) => j.prompt.includes(R.NO_SPEECH)), "no clip is asked to speak — every spoken word comes from the voice model");
+has(clips.every((j) => j.prompt.includes(R.NO_SPEECH) || j.prompt.includes(R.LIPSYNC_FRAMING)) && clips.filter((j) => j.prompt.includes(R.LIPSYNC_FRAMING)).length === 1, "no clip makes words of its own — every spoken word comes from the voice model; only the scene that will be lip-synced is filmed talking, for the mouth to be redrawn on");
 has(R.clipPrompt("x".repeat(3000)).length <= 2000, "the picture-only prompt still fits MiniMax's 2000 characters");
 const composeSrc = ["compose-local.ts", "cut-filters.ts", "cut-settings.ts"].map((f) => readFileSync(join(process.cwd(), "src/lib/video", f), "utf8")).join("\n");
 has(/audio: cut\.audio \?\? \(narrated \? "voiceover" : "original"\)/.test(composeSrc) && /\(Boolean\(talking\) \|\| keepsOriginal\)/.test(composeSrc), "a narrated video's cut is the script's voice only by default — a lip-synced clip's sound is that voice, and stays");
@@ -1168,6 +1168,27 @@ console.log("\ntry again makes only what failed");
   has(/!madeSince\.has\(`\$\{r\.engine\}:\$\{r\.scene\}`\)/.test(sr), "a retry skips a piece that failed once and then landed");
   has(/function linesFailed\(\)/.test(ws) && /\(\(!state\.final&&failed\)\|\|lf\)\?reasons\(\)/.test(ws) && /detail:\{retry:true\}/.test(ws) && /detail\?\.retry === true\) \{\s*askChat\(\{ projectId, texts: \["Try again"\] \}\)/.test(pp), "the board offers Try again for failed voice, lip sync or music even once the cut is made, and it retries rather than generating everything");
   has(/\[502, 503, 504, 521, 522, 523, 524, 530\]\.includes\(response\.status\)/.test(ge) && /The GPU box didn't answer/.test(ge), "a dead tunnel (530) says the GPU box didn't answer, not that a gateway blocked it");
+}
+
+console.log("\nlip sync that stays on the words");
+{
+  const cl = readFileSync(join(root, "src/lib/video/compose-local.ts"), "utf8");
+  const body = cl.match(/export function sceneTiming[^\n]*\{ seconds: number; stretch: number \} \{([\s\S]*?)\n\}/)?.[1] ?? "";
+  const sceneTiming = new Function("input", body);
+  const synced = sceneTiming({ planned: 6, clip: 4.5, voice: 0, ownSound: true, synced: true });
+  const plain = sceneTiming({ planned: 6, clip: 4.5, voice: 0, ownSound: false });
+  has(synced.stretch === 1 && synced.seconds === 6 && plain.stretch > 1.3, "a lip-synced clip is never slowed to fill its scene (it holds its last frame), so the mouth stays on its words; other clips still stretch");
+  has(/synced: Boolean\(talking\)/.test(cl), "the cut marks lip-synced scenes as synced");
+  const scene = (engine, visual = "a creator talking to camera in her bedroom") => ({ n: 1, duration: 5, visual, shot: "", motionPrompt: "", voiceover: "I typed one prompt.", engine });
+  const jobs = R.jobsFor({ pipeline: "ugc_influencer", aspect: "9:16", cut: { audio: "voiceover" }, scenes: [scene("avatar"), { ...scene("avatar", "close-up of the phone screen as the app builds itself"), n: 2 }] }, {});
+  const clips = jobs.filter((j) => j.kind === "clip");
+  has(/faces the camera in a steady medium close-up/.test(clips[0].prompt) && !/No dialogue/.test(clips[0].prompt) && /No dialogue/.test(clips[1].prompt) && !/close-up \(chest up\)/.test(clips[1].prompt), "a scene that will be lip-synced is filmed for it — facing the camera, chest up, mouth visible, talking; a product shot on the same engine stays silent");
+  has(L.speaksOnCamera(scene("avatar")) && !L.speaksOnCamera(scene("avatar", "close-up of the phone screen as the app builds itself")) && !L.speaksOnCamera({ ...scene("avatar"), voiceover: "" }) && !L.speaksOnCamera(scene("video")), "only a scene that shows someone saying its line is lip-synced — not a product shot, not a silent scene, not another engine");
+  const pr = readFileSync(join(root, "src/lib/video/production.ts"), "utf8");
+  has(/if \(!clone && !speaksOnCamera\(scene\)\) continue;/.test(pr), "the production line lip-syncs only those scenes (a clone's presenter always)");
+  const gs = readFileSync(join(root, "gpu/server.py"), "utf8");
+  has(/minterpolate=fps=25:mi_mode=mci/.test(gs) && /line \/ clip <= LIPSYNC_MAX_SLOW/.test(gs) && /to_25fps\(t \/ "in\.mp4", t \/ "video\.mp4", slow=line \/ clip\)/.test(gs), "the GPU makes the clip's missing frames by motion (no stutter) and slows a clip to fit a slightly longer line before the mouth is drawn, instead of a looped seam");
+  has(/GPU_LIPSYNC_STEPS", "30"/.test(gs) && /GPU_LIPSYNC_GUIDANCE", "2\.0"/.test(gs) && /\["--enable_deepcache"\] if LIPSYNC_FAST/.test(gs), "LatentSync runs at 30 steps, guidance 2.0, without DeepCache's softening unless asked");
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

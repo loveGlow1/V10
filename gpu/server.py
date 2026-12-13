@@ -412,20 +412,51 @@ def sound_env() -> dict:
     return env
 
 
+LIPSYNC_STEPS = os.environ.get("GPU_LIPSYNC_STEPS", "30")
+LIPSYNC_GUIDANCE = os.environ.get("GPU_LIPSYNC_GUIDANCE", "2.0")
+# DeepCache roughly halves the time but softens the mouth; off unless asked.
+LIPSYNC_FAST = os.environ.get("GPU_LIPSYNC_DEEPCACHE") == "1"
+# A line up to this much longer than its clip slows the clip to fit (smooth,
+# no seam); longer than that, the clip loops.
+LIPSYNC_MAX_SLOW = float(os.environ.get("GPU_LIPSYNC_MAX_SLOW", "1.6"))
+
+
+def to_25fps(src: Path, dst: Path, slow: float = 1.0, loop_to: float | None = None) -> None:
+    """The clip at the 25 fps LatentSync works in. The video models film at 16
+    fps; repeating frames to reach 25 makes the face (and the mouth drawn on
+    it) move in stutters, so the missing frames are made by motion
+    interpolation. `slow` stretches the clip first (a line a little longer
+    than its clip), `loop_to` loops it to that many seconds (a much longer
+    one). Falls back to plain frame repetition if interpolation fails."""
+    head = ["-stream_loop", "-1", "-i", str(src), "-t", f"{loop_to:.3f}"] if loop_to else ["-i", str(src)]
+    pre = f"setpts=PTS*{slow:.4f}," if slow > 1.001 else ""
+    tail = ["-an", "-c:v", "libx264", "-preset", "fast", "-crf", "14", "-pix_fmt", "yuv420p", str(dst)]
+    try:
+        ff(*head, "-vf", f"{pre}minterpolate=fps=25:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1", *tail)
+    except Exception as e:
+        log.warning("motion interpolation failed (%s); repeating frames instead", e)
+        ff(*head, "-vf", f"{pre}fps=25", *tail)
+
+
 def render_lipsync(job: dict) -> Path:
-    """The clip's mouth moved to its own voice line. Never "bounce": a line
-    that runs longer than its clip loops the picture forward; a shorter one is
-    padded with silence, so the scene keeps its length."""
+    """The clip's mouth moved to its own voice line. Never "bounce": a line a
+    little longer than its clip slows the picture smoothly to fit, before the
+    mouth is drawn, so the sync is made on the picture as it will play; a much
+    longer one loops it forward; a shorter one is padded with silence, so the
+    scene keeps its length."""
     with tempfile.TemporaryDirectory() as tmp:
         t = Path(tmp)
         download(job["video_url"], t / "in.mp4")
         download(job["audio_url"], t / "in.audio")
         clip, line = seconds_of(t / "in.mp4"), seconds_of(t / "in.audio")
-        if job.get("mode") == "loop" and line > clip:
-            ff("-stream_loop", "-1", "-i", str(t / "in.mp4"), "-t", f"{line:.3f}", "-an", "-r", "25", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(t / "video.mp4"))
+        if line > clip + 0.05 and line / clip <= LIPSYNC_MAX_SLOW:
+            to_25fps(t / "in.mp4", t / "video.mp4", slow=line / clip)
+            length = line
+        elif job.get("mode") == "loop" and line > clip:
+            to_25fps(t / "in.mp4", t / "video.mp4", loop_to=line)
             length = line
         else:
-            ff("-i", str(t / "in.mp4"), "-an", "-r", "25", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(t / "video.mp4"))
+            to_25fps(t / "in.mp4", t / "video.mp4")
             length = clip
         ff("-i", str(t / "in.audio"), "-af", f"apad,atrim=0:{length:.3f}", "-ar", "16000", "-ac", "1", str(t / "audio.wav"))
         out = OUT / f"{job['id']}.mp4"
@@ -433,13 +464,15 @@ def render_lipsync(job: dict) -> Path:
             [str(ENVS / "latentsync" / "bin" / "python"), "-m", "scripts.inference",
              "--unet_config_path", "configs/unet/stage2_512.yaml",
              "--inference_ckpt_path", "checkpoints/latentsync_unet.pt",
-             "--inference_steps", "20", "--guidance_scale", "1.5", "--enable_deepcache",
+             "--inference_steps", LIPSYNC_STEPS, "--guidance_scale", LIPSYNC_GUIDANCE,
+             *(["--enable_deepcache"] if LIPSYNC_FAST else []),
              "--video_path", str(t / "video.mp4"), "--audio_path", str(t / "audio.wav"), "--video_out_path", str(t / "out.mp4")],
             cwd=LATENTSYNC, check=True, timeout=3600, capture_output=True, text=True, env=sound_env(),
         )
-        # Re-encoded with the line at full quality, the way the app's cut expects it.
+        # Re-encoded with the line at full quality, the way the app's cut
+        # expects it; the picture at a high quality so the mouth stays sharp.
         ff("-i", str(t / "out.mp4"), "-i", str(t / "in.audio"), "-map", "0:v", "-map", "1:a", "-t", f"{length:.3f}",
-           "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-af", "apad", str(out))
+           "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-af", "apad", str(out))
     return out
 
 
