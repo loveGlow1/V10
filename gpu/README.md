@@ -11,7 +11,7 @@ engine: clips go through the clip router, pictures through the flier chains.
 | `ltx` | LTX-Video | fast drafts from text or a frame, 4–10s |
 | `gpu-qwen` | Qwen-Image | flier art and whole fliers (best open lettering) |
 | `gpu-flux` | Qwen-Image, fewer steps | the fast tier (FLUX.1-schnell was dropped to fit the disk) |
-| lip sync | LatentSync 1.6 | on-camera scenes, synced to their own line (`setup-audio.sh`) |
+| lip sync | Wan 2.2 S2V (via a local ComfyUI, `setup-s2v.sh`), LatentSync 1.6 as the fallback (`setup-audio.sh`) | on-camera scenes, synced to their own line. S2V moves the whole face with the speech and cuts at the last word; LatentSync only repaints the mouth. `GPU_LIPSYNC_ENGINE=latentsync` in `qs-gpu.env` turns S2V off. |
 | music | ACE-Step v1 3.5B | the score under the cut, instrumental (`setup-audio.sh`) |
 | voice | Kokoro-82M (on the CPU) | voice-overs: English, Spanish, French, Portuguese, Hindi. German, Arabic and the male French narrator have no match and stay on MiniMax speech. |
 

@@ -5,7 +5,7 @@
 #
 # Careful by design; it never stops the service from starting:
 #   - only a fast-forward of main (nothing is merged or overwritten);
-#   - server.py and music_runner.py are checked to parse before they are copied,
+#   - server.py, music_runner.py and s2v.py are checked to parse before they are copied,
 #     so a bad push cannot take the box down;
 #   - no GitHub, no checkout problem, a bad file: it keeps what is installed.
 set -u
@@ -22,7 +22,7 @@ git checkout -q -B "$BRANCH" "origin/$BRANCH" 2>/dev/null || { say "checkout is 
 
 changed=0
 skipped=0
-for f in server.py music_runner.py; do
+for f in server.py music_runner.py s2v.py; do
   [ -f "gpu/$f" ] || continue
   cmp -s "gpu/$f" "$APP/$f" && continue
   if ! "$PY" -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' "gpu/$f" 2>/dev/null; then

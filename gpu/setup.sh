@@ -12,7 +12,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 APP=~/qs-gpu
 mkdir -p "$APP"
-cp "$HERE/server.py" "$HERE/requirements.txt" "$HERE/music_runner.py" "$APP/"
+cp "$HERE/server.py" "$HERE/requirements.txt" "$HERE/music_runner.py" "$HERE/s2v.py" "$APP/"
 
 sudo apt-get update -y
 sudo apt-get install -y python3-venv python3-dev ffmpeg git espeak-ng

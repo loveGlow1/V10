@@ -9,7 +9,7 @@ engines, so the clip router and the flier art chain treat it like any other:
   GET  /v1/jobs/{id}           where it is      -> {"status": running|done|failed, "path"?, "error"?}
   POST /v1/image               pictures, synchronous -> {"images": [base64 PNG, ...]}
   POST /v1/speech              a voice line -> MP3 bytes (Kokoro, on the CPU)
-  POST /v1/lipsync             lip sync a clip to its voice line -> {"id"}   (LatentSync)
+  POST /v1/lipsync             lip sync a clip to its voice line -> {"id"}   (Wan 2.2 S2V, else LatentSync)
   POST /v1/music               an instrumental score             -> {"id"}   (ACE-Step)
   GET  /files/{name}           a finished clip (unguessable name, no token)
 
@@ -23,7 +23,9 @@ Image models:
             (FLUX.1-schnell was dropped to make room on a 500 GB disk).
 Sound (each in its own Python environment under ~/qs-gpu/envs, run per job;
 installed by gpu/setup-audio.sh):
-  latentsync  LatentSync 1.6: lip sync a clip to a voice line, 512px faces.
+  s2v         Wan 2.2 S2V (via a local ComfyUI, gpu/setup-s2v.sh): the whole talking shot,
+              face and body moving with the line. Preferred for lip sync when installed.
+  latentsync  LatentSync 1.6: lip sync a clip to a voice line, 512px faces (the fallback).
   acestep     ACE-Step v1 3.5B: instrumental music up to 4 minutes.
 Voice:
   kokoro    Kokoro-82M: voice-overs in English, Spanish, French, Portuguese and
@@ -472,9 +474,31 @@ ENVS = HOME / "envs"
 LATENTSYNC = HOME / "LatentSync"
 
 
+def latentsync_installed() -> bool:
+    return (ENVS / "latentsync" / "bin" / "python").exists() and (LATENTSYNC / "checkpoints" / "latentsync_unet.pt").exists()
+
+
+def lipsync_engine() -> str | None:
+    """Which model lip syncs: GPU_LIPSYNC_ENGINE=s2v|latentsync forces one; by
+    default Wan 2.2 S2V when it is installed and running, else LatentSync."""
+    try:
+        from s2v import installed as s2v_installed
+    except ImportError:  # s2v.py not copied to this box yet (update.sh copies it): LatentSync as before
+        def s2v_installed() -> bool:
+            return False
+
+    want = os.environ.get("GPU_LIPSYNC_ENGINE", "auto").lower()
+    if want in ("s2v", "auto") and s2v_installed():
+        return "s2v"
+    if want in ("latentsync", "auto") and latentsync_installed():
+        return "latentsync"
+    return None
+
+
 def audio_installed() -> dict:
     return {
-        "lipsync": (ENVS / "latentsync" / "bin" / "python").exists() and (LATENTSYNC / "checkpoints" / "latentsync_unet.pt").exists(),
+        "lipsync": lipsync_engine() is not None,
+        "lipsync_engine": lipsync_engine(),
         "face": face_installed(),
         "music": (ENVS / "acestep" / "bin" / "python").exists(),
     }
@@ -530,7 +554,35 @@ def to_25fps(src: Path, dst: Path, slow: float = 1.0, loop_to: float | None = No
         ff(*head, "-vf", f"{pre}fps=25", *tail)
 
 
+def render_lipsync_s2v(job: dict) -> Path:
+    """The talking shot made by Wan 2.2 S2V from the clip's first frame and the
+    voice line: the whole face moves with the speech, and the picture ends on
+    the last word (no mouth movement after the voice stops)."""
+    import s2v
+
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        download(job["video_url"], t / "in.mp4")
+        download(job["audio_url"], t / "in.audio")
+        out = OUT / f"{job['id']}.mp4"
+        seconds = s2v.render(t / "in.mp4", t / "in.audio", out, t)
+        log.info("lip sync %s (Wan 2.2 S2V): %.1f s", job["id"], seconds)
+    return out
+
+
 def render_lipsync(job: dict) -> Path:
+    if lipsync_engine() == "s2v":
+        try:
+            return render_lipsync_s2v(job)
+        except Exception as e:
+            # S2V is the better picture; if it fails (ComfyUI down, out of memory), the job still gets its lip sync.
+            if os.environ.get("GPU_LIPSYNC_ENGINE", "auto").lower() == "s2v" or not latentsync_installed():
+                raise
+            log.warning("S2V lip sync %s failed (%s); using LatentSync", job["id"], e)
+    return render_lipsync_latentsync(job)
+
+
+def render_lipsync_latentsync(job: dict) -> Path:
     """The clip's mouth moved to its own voice line. Never "bounce": a line a
     little longer than its clip slows the picture smoothly to fit, before the
     mouth is drawn, so the sync is made on the picture as it will play; a much
@@ -951,7 +1003,7 @@ def queue_job(kind: str, fields: dict) -> dict:
 @app.post("/v1/lipsync", dependencies=[Depends(auth)])
 def submit_lipsync(body: LipsyncIn) -> dict:
     if not audio_installed()["lipsync"]:
-        raise HTTPException(400, "Lip sync is not installed on this box (gpu/setup-audio.sh).")
+        raise HTTPException(400, "Lip sync is not installed on this box (gpu/setup-s2v.sh or gpu/setup-audio.sh).")
     return queue_job("lipsync", body.model_dump())
 
 

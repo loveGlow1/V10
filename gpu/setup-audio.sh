@@ -11,7 +11,7 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 APP=~/qs-gpu
-cp "$HERE/server.py" "$HERE/music_runner.py" "$APP/"
+cp "$HERE/server.py" "$HERE/music_runner.py" "$HERE/s2v.py" "$APP/"
 
 free=$(df --output=avail -BG "$APP" | tail -1 | tr -dc 0-9)
 if [ "$free" -lt 30 ]; then
