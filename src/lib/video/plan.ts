@@ -64,6 +64,8 @@ export type Cut = {
   audio?: "voiceover" | "original" | "mix" | "none";
   /** Captions of each spoken line, burned in. Default on. */
   captions?: boolean;
+  /** Whether the mouth of a person talking to camera is redrawn to the voice line (lip sync). Default on; off: the clip as filmed, with the voice-over over it. */
+  lipSync?: boolean;
   /** Words on the last scene, e.g. "QuickStark.Ai". */
   endCard?: string;
   /**
@@ -401,6 +403,7 @@ export function normalizeCut(raw: unknown): Cut | undefined {
   if (mark) cut.brandMark = mark;
   if (r.audio === "voiceover" || r.audio === "original" || r.audio === "mix" || r.audio === "none") cut.audio = r.audio;
   if (typeof r.captions === "boolean") cut.captions = r.captions;
+  if (typeof r.lipSync === "boolean") cut.lipSync = r.lipSync;
   const end = text(r.endCard, 80);
   if (end) cut.endCard = end;
   if (Array.isArray(r.muted)) {

@@ -66,6 +66,25 @@ export async function setSound(input: { writer: SupabaseClient; userId: string; 
   return commitEdit({ ...input, ...loaded, edit, instruction: SOUND_COMMANDS[input.audio], charge: 0 });
 }
 
+/* Lip sync turned off or back on, from a short message of its own (sound.ts lipSyncCommand): a fixed request,
+   so no model is asked and nothing is charged. Off: the talking scenes play as filmed with the voice-over over
+   them (and the UGC captions); every clip and voice line carries over, only the cut is made again. Never mutes —
+   a cut that was silent is given its voice-over back, because lip sync off with no sound is never what is meant. */
+export async function setLipSync(input: { writer: SupabaseClient; userId: string; videoId: string; on: boolean; origin: string }): Promise<EditResult | null> {
+  const loaded = await load(input.writer, input.videoId);
+  if (!loaded?.made) return { ok: false, message: "There's no finished video to change the lip sync of yet." };
+  const heardAgain = !input.on && loaded.plan.cut?.audio === "none";
+  const edit: Edit = {
+    reply: input.on
+      ? "Lip sync back on — the talking scenes are redrawn to their voice line."
+      : `Lip sync off — the talking scenes play as filmed, with the voice-over over them and captions.${heardAgain ? " The voice-over is back on too." : ""} Nothing is filmed again.`,
+    replan: false,
+    cut: { lipSync: input.on, ...(heardAgain ? { audio: "voiceover" as const } : {}) },
+    scenes: [],
+  };
+  return commitEdit({ ...input, ...loaded, edit, instruction: input.on ? "Lip sync: on." : "Lip sync: off.", charge: 0 });
+}
+
 type Loaded = {
   video: { user_id: string };
   version: number;
