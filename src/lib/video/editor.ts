@@ -493,6 +493,7 @@ What you can do, cheapest first:
    music — made music described in words ("calm piano, slow build"), or "none" for no music. (A song the person uploaded is chosen in the studio, or with cut.music {"source":"upload","assetId":"..."}.)
    ADDING A VOICE-OVER ("add a voice-over", "add narration", "put a voice on it", "I want someone talking over it"): this is an EDIT, never a replan and never a refilm. Write a spoken line for EVERY scene that has none (revoice with the full new line; scenes of 2 seconds or less may stay silent), the lines reading as one continuous script that tells what the video shows, each fitting its scene (about 2.5 words per second). Then set cut.audio so it is heard: "voiceover", or "mix" when the scenes are the person's own clips with sound worth keeping. A scene that already has a line keeps it unless asked. Every clip is reused as it is.
    REMOVING the voice-over: cut.audio "original" (clips' own sound) or "none" — the lines are kept, so it can come back.
+   LIP SYNC ("remove / turn off / no lip sync", "the lip sync is bad", "the mouths are wrong") is NOT the sound: set cut.lipSync false and leave cut.audio exactly as it is — the voice-over keeps playing, over the talking scenes as they were filmed, with captions. Never answer it with audio "none" or "original", and never refilm for it. "Add / bring back the lip sync": cut.lipSync true.
 6. replan: true — ONLY when the person wants a different video altogether (new concept, new product, new length beyond trimming). Everything else is an edit.
 
 Rules:
@@ -508,7 +509,7 @@ Rules:
 - reply: one or two short sentences to the person saying what you'll change, plainly (e.g. "Switching to the original voices and ending on QuickStark.Ai — nothing needs re-filming.").
 
 Reply with ONLY raw JSON, no markdown:
-{"reply":"","replan":false,"cut":{"audio":"voiceover|original|mix|none","captions":true,"endCard":"","muted":[]},"scenes":[{"n":1,"action":"keep|refilm|revoice|remove|duplicate|split","at":2.5,"motionPrompt":"","voiceover":"","onScreenText":"","duration":5,"voiceId":"","characters":[],"trimStart":0,"trimEnd":8,"speed":1,"volume":1,"color":"warm","continues":true}],"order":[1,2,3],"add":[{"assetId":"","after":1}],"continueFrom":[{"assetId":"","prompt":"","seconds":6}],"look":[],"aspect":"9:16","title":"","music":""}
+{"reply":"","replan":false,"cut":{"audio":"voiceover|original|mix|none","lipSync":true,"captions":true,"endCard":"","muted":[]},"scenes":[{"n":1,"action":"keep|refilm|revoice|remove|duplicate|split","at":2.5,"motionPrompt":"","voiceover":"","onScreenText":"","duration":5,"voiceId":"","characters":[],"trimStart":0,"trimEnd":8,"speed":1,"volume":1,"color":"warm","continues":true}],"order":[1,2,3],"add":[{"assetId":"","after":1}],"continueFrom":[{"assetId":"","prompt":"","seconds":6}],"look":[],"aspect":"9:16","title":"","music":""}
 Omit any field you are not changing.`;
 
 /** After this long, a failed try is not followed by another. */

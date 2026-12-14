@@ -29,8 +29,8 @@ import { currentBalance } from "@/lib/credits-server";
 import { recordMessage } from "@/lib/thread-server";
 
 import { falToken, verifyFalToken } from "./fal";
-import { editVideo, setSound } from "./apply-edit";
-import { soundCommand } from "./sound";
+import { editVideo, setLipSync, setSound } from "./apply-edit";
+import { lipSyncCommand, soundCommand } from "./sound";
 import { wantsNarration } from "./director";
 import { suggestionsFor } from "./suggest";
 import type { ProductionPlan } from "./plan";
@@ -150,9 +150,12 @@ export async function startVideoTurn(input: {
       if (!first) {
         /* The preview's Sound control: free and instant, no model asked. */
         const audio = soundCommand(prompt);
+        const lip = audio ? null : lipSyncCommand(prompt);
         const edited = audio
           ? await setSound({ writer, userId, videoId: video.id, audio, origin })
-          : await editVideo({ writer, userId, videoId: video.id, instruction: prompt, origin, model: input.model });
+          : lip !== null
+            ? await setLipSync({ writer, userId, videoId: video.id, on: lip, origin })
+            : await editVideo({ writer, userId, videoId: video.id, instruction: prompt, origin, model: input.model });
         if (edited) {
           await finish(edited.ok, edited.message);
           return;
@@ -394,6 +397,8 @@ h2{margin:6px 0 10px;font-size:13px;color:var(--mute);font-weight:600;letter-spa
   /* Typical seconds for one clip, by the model making it: the tiles' estimate. */
   function expected(model){var m=String(model||'').toLowerCase();if(m.indexOf('ltx')>=0)return 150;if(m.indexOf('wan')>=0)return 480;if(m.indexOf('hunyuan')>=0)return 600;if(m.indexOf('own gpu')>=0)return 300;return 180}
   function rows(n){return(state.renders||[]).filter(function(x){return x.scene===n&&(x.engine==='video'||x.engine==='avatar')})}
+  /* The picture of a scene: its lip-synced clip, unless lip sync is off (then the clip as filmed). */
+  function pic(n){var off=((((state||{}).latest||{}).plan||{}).cut||{}).lipSync===false;return(off?null:media(n,'avatar'))||media(n,'video')}
   function media(n,engine){var r=(state.renders||[]).find(function(x){return x.scene===n&&x.engine===engine&&x.status==='done'&&x.url});return r?r.url:null}
   function job(n){var rs=rows(n);if(!rs.length)return'';if(rs.some(function(x){return x.status==='done'}))return'done';if(rs.some(function(x){return x.status==='failed'})&&!rs.some(function(x){return x.status==='running'}))return'fail';return'run'}
   /* Clips, voice lines, lip sync and music that failed and were not made since: they can be tried again even once the cut exists (a scene whose new clip failed is cut with its older one meanwhile). */
@@ -407,7 +412,7 @@ h2{margin:6px 0 10px;font-size:13px;color:var(--mute);font-weight:600;letter-spa
   function startedAt(k){var x=0;for(var j=0;j<k;j++)x+=scenes[j].duration||3;return x}
   function show(k){
     i=k;var s=scenes[k];if(!s)return;
-    var clip=media(s.n,'avatar')||media(s.n,'video'),v=$('clip');
+    var clip=pic(s.n),v=$('clip');
     /* No words over the picture: the clip plays clean, with its voice. */
     $('ost').textContent='';$('cap').hidden=true;
     if(clip){if(v.getAttribute('src')!==clip)v.src=clip;v.currentTime=0;if(playing)v.play().catch(function(){})}else{v.removeAttribute('src');v.load()}
@@ -416,7 +421,7 @@ h2{margin:6px 0 10px;font-size:13px;color:var(--mute);font-weight:600;letter-spa
   function tick(){
     if(!playing)return;var s=scenes[i];var spent=(performance.now()-t0)/1000;
     var at=startedAt(i)+spent;$('prog').style.width=Math.min(100,at/Math.max(1,total())*100)+'%';$('time').textContent=Math.floor(at)+'s / '+total()+'s';
-    if(spent>=(s.duration||3)){var nx=i+1;while(nx<scenes.length&&!(media(scenes[nx].n,'avatar')||media(scenes[nx].n,'video')))nx++;if(nx<scenes.length){t0=performance.now();show(nx)}else{stop();show(0);$('prog').style.width='0'}}
+    if(spent>=(s.duration||3)){var nx=i+1;while(nx<scenes.length&&!(pic(scenes[nx].n)))nx++;if(nx<scenes.length){t0=performance.now();show(nx)}else{stop();show(0);$('prog').style.width='0'}}
     timer=requestAnimationFrame(tick);
   }
   function play(){playing=true;$('play').textContent='\\u275A\\u275A';t0=performance.now();show(i);timer=requestAnimationFrame(tick)}
@@ -448,7 +453,7 @@ h2{margin:6px 0 10px;font-size:13px;color:var(--mute);font-weight:600;letter-spa
   function clock(){if(!state)return;var from=since();var live=state.video.status==='rendering'||(state.renders||[]).some(function(r){return r.status==='running'||r.status==='queued'});if(!from||state.final||!live){$('clock').hidden=true;return}var s=Math.max(0,Math.floor((Date.now()-from)/1000));$('clock').hidden=false;$('clock').textContent=(s>=3600?Math.floor(s/3600)+':':'')+String(Math.floor(s/60)%60).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}
   setInterval(function(){clock();paintTiles(false)},1000);
   function tileHtml(s){
-    var j=job(s.n),r=running(s.n),clip=media(s.n,'avatar')||media(s.n,'video'),pct=estimate(r);
+    var j=job(s.n),r=running(s.n),clip=pic(s.n),pct=estimate(r);
     var model=String((r&&r.model)||((rows(s.n).find(function(x){return x.model})||{}).model)||'').replace(' A14B','').replace(' (own GPU)',' \\u00b7 GPU').replace(' (Higgsfield)','').replace(' (Runware)','').replace(' (fal)','');
     var line=s.voiceover||s.onScreenText||'';
     var cls=j==='done'?'done':j==='run'?'run':j==='fail'?'fail':'wait';
@@ -466,7 +471,7 @@ h2{margin:6px 0 10px;font-size:13px;color:var(--mute);font-weight:600;letter-spa
     if(!state||!state.latest)return;
     if(full){
       $('grid').innerHTML=scenes.map(tileHtml).join('');
-      document.querySelectorAll('.tile').forEach(function(el){el.addEventListener('click',function(){var n=+el.getAttribute('data-n');var k=scenes.findIndex(function(s){return s.n===n});if(k<0||!(media(n,'avatar')||media(n,'video')))return;stop();$('player').hidden=false;show(k);play();$('stage').scrollIntoView({behavior:'smooth',block:'center'})})});
+      document.querySelectorAll('.tile').forEach(function(el){el.addEventListener('click',function(){var n=+el.getAttribute('data-n');var k=scenes.findIndex(function(s){return s.n===n});if(k<0||!pic(n))return;stop();$('player').hidden=false;show(k);play();$('stage').scrollIntoView({behavior:'smooth',block:'center'})})});
       document.querySelectorAll('.tile video').forEach(function(v){v.play().catch(function(){})});
     }
     var sum=0;
@@ -531,7 +536,7 @@ h2{margin:6px 0 10px;font-size:13px;color:var(--mute);font-weight:600;letter-spa
       paintSound()}
     else{$('final').hidden=true;$('player').hidden=!done;$('stage').style.aspectRatio=ratio;
       $('stage').style.width='min(100%, calc(62vh * '+p[0]+' / '+p[1]+'))';$('pbar').style.width=$('stage').style.width;
-      if(done&&!playing){var first=scenes.findIndex(function(s){return media(s.n,'avatar')||media(s.n,'video')});if(first>=0&&!$('clip').getAttribute('src'))show(first)}}
+      if(done&&!playing){var first=scenes.findIndex(function(s){return pic(s.n)});if(first>=0&&!$('clip').getAttribute('src'))show(first)}}
     $('sh').hidden=!n;
     var key=JSON.stringify((state.renders||[]).map(function(r){return[r.scene,r.engine,r.status,r.model]}))+latest.version+st+(state.final?1:0);
     if(key!==lastKey){lastKey=key;paintTiles(true)}else paintTiles(false);

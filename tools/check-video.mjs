@@ -1330,5 +1330,18 @@ console.log("\nthe creator's picture is never skipped silently");
   has(/exactly as written here/.test(code) && /\$\{first\.visual\}/.test(code), "the creator's look comes from the scene when the plan has no creator lock");
 }
 
+/* Checks that live in their own files (tools/video-checks/*.mjs, each `export const title` and a default function that
+   is given { has, dir, root, join, readFileSync, load }), so branches adding checks never collide on this file. */
+{
+  const extra = join(root, "tools/video-checks");
+  if (existsSync(extra)) {
+    for (const file of readdirSync(extra).filter((name) => name.endsWith(".mjs")).sort()) {
+      const mod = await import(join(extra, file));
+      console.log(`\n${mod.title ?? file}`);
+      await mod.default({ has, dir, root, join, readFileSync, load: (name) => import(join(dir, `${name}.js`)) });
+    }
+  }
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

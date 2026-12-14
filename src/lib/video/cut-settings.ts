@@ -85,6 +85,8 @@ export type ResolvedCut = {
   fadeIn: boolean;
   fadeOut: boolean;
   audio: NonNullable<Cut["audio"]>;
+  /** Mouths redrawn to the voice (lip sync); false plays the clip as filmed. */
+  lipSync: boolean;
   originalVolume: number;
   voiceVolume: number;
   musicVolume: number;
@@ -165,6 +167,7 @@ export function resolveCut(plan: Pick<ProductionPlan, "scenes" | "cut" | "aspect
     fadeIn: cut.fadeIn ?? false,
     fadeOut: cut.fadeOut ?? plan.pipeline === "clip_edit",
     audio: cut.audio ?? (narrated ? "voiceover" : "original"),
+    lipSync: cut.lipSync !== false,
     originalVolume: cut.originalVolume ?? 1,
     voiceVolume: cut.voiceVolume ?? 1,
     musicVolume: cut.musicVolume ?? 1,

@@ -255,7 +255,8 @@ async function cutScenes(ctx: Cutting, scenes: ProductionPlan["scenes"], name: s
   let voiced = false;
 
     for (const scene of scenes) {
-      const talking = pick(scene.n, "avatar");
+      /* Lip sync off (the person asked): the clip as filmed, the voice-over over it. */
+      const talking = cut.lipSync ? pick(scene.n, "avatar") : undefined;
       const upload = scene.source && !talking ? uploads.get(scene.source.assetId) : undefined;
       const still = Boolean(upload && upload.kind !== "video" && upload.kind !== "audio");
 

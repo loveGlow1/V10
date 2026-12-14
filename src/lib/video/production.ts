@@ -33,7 +33,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { gpuConfigured, submitGpuLine } from "@/lib/gpu-engine";
+import { gpuConfigured, readyGpu, submitGpuLine } from "@/lib/gpu-engine";
 import { avatarTask, lipsyncTask, musicTask, submitRunwareTask, syncModeFor } from "@/lib/runware";
 import { randomUUID } from "node:crypto";
 
@@ -134,6 +134,9 @@ async function startGpuLine(
 ) {
   const { error } = await service.from("video_renders").insert({ ...base, scene: job.scene, engine: job.engine, provider: "gpu-line", status: "running" });
   if (error) return;
+  /* The box sleeps when idle, and a render that only needs lip sync or music (an edit that kept every clip)
+     never wakes it for clips: wake it here and wait, or this goes to a dead address. */
+  await readyGpu(120_000);
   const sent = await submitGpuLine({ ...input, webhookUrl: lineWebhookUrl(origin, base.video_id, base.version, job), key: `${base.video_id}:${base.version}:${jobKey(job)}` });
   const table = service.from("video_renders");
   const action = sent.ok
@@ -242,6 +245,8 @@ export async function advance(service: SupabaseClient, videoId: string, version:
          scene that shows someone saying the line is lip-synced (plan.ts). */
       if (scene.engine !== "avatar" || find(scene.n, "avatar")) continue;
       if (!clone && !speaksOnCamera(scene)) continue;
+      /* Lip sync turned off: nothing is redrawn (a clone's presenter is the talking portrait itself). */
+      if (!clone && plan.cut?.lipSync === false) continue;
       const voice = find(scene.n, "voice");
       if (voice?.status !== "done") continue;
       const audioUrl = await signedUrl(service, voice.output_path);

@@ -12,8 +12,8 @@
 
 import { planVideo } from "@/lib/video/plan-video";
 import { withStop } from "@/lib/ai/llm";
-import { editVideo, setSound } from "@/lib/video/apply-edit";
-import { soundCommand } from "@/lib/video/sound";
+import { editVideo, setLipSync, setSound } from "@/lib/video/apply-edit";
+import { lipSyncCommand, soundCommand } from "@/lib/video/sound";
 
 import { videoSession } from "../../shared";
 import { refuseWithoutCard } from "@/lib/card-gate";
@@ -56,9 +56,12 @@ async function respond(
     if (owned && writer) {
       const origin = new URL(request.url).origin;
       const audio = soundCommand(note);
+      const lip = audio ? null : lipSyncCommand(note);
       const edited = audio
         ? await setSound({ writer, userId, videoId: id, audio, origin })
-        : await editVideo({ writer, userId, videoId: id, instruction: note, origin, model: (body as { model?: unknown }).model });
+        : lip !== null
+          ? await setLipSync({ writer, userId, videoId: id, on: lip, origin })
+          : await editVideo({ writer, userId, videoId: id, instruction: note, origin, model: (body as { model?: unknown }).model });
       if (edited) {
         return edited.ok
           ? Response.json({ edited: true, message: edited.message })
