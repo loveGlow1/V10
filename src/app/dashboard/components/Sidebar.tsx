@@ -28,6 +28,7 @@ import {
 import QMark from "../../QMark";
 import Q3DCanvas from "../../Q3DCanvas";
 import { maskEmail } from "../account";
+import AccountAvatar, { useAccountAvatar } from "./AccountAvatar";
 import ProjectRowMenu from "./ProjectRowMenu";
 import { ManageMark } from "./workspace/panelMarks";
 import ThemeSwitch from "./ThemeSwitch";
@@ -140,6 +141,7 @@ export default function Sidebar({
      doing, and one row says it. The other two are a press away and stay put
      while the drawer is open. */
   const [tasksOpen, setTasksOpen] = useState(false);
+  const avatarUrl = useAccountAvatar();
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [emailRevealed, setEmailRevealed] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -709,9 +711,11 @@ export default function Sidebar({
 
                 <div className="rounded-[20px] bg-layer/[0.02] border border-line/[0.06] p-3 flex items-center justify-between">
                   <div className="flex items-center gap-3 overflow-hidden">
-                    <div className="w-9 h-9 rounded-full bg-purple-600 flex items-center justify-center text-white text-sm font-bold flex-shrink-0 shadow-inner">
-                      {(account.name || account.email || "?").charAt(0).toUpperCase()}
-                    </div>
+                    <AccountAvatar
+                      url={avatarUrl}
+                      initial={(account.name || account.email || "?").charAt(0).toUpperCase()}
+                      className="h-9 w-9 text-sm shadow-inner"
+                    />
                     {/* The name identifies the account; the address itself is not
                         something to leave on screen over someone's shoulder. It stays
                         in Account Settings, where it is the subject rather than a

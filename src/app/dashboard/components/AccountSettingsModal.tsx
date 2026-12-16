@@ -1,10 +1,12 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Activity, Bot, Building2, CalendarDays, Check, Coins, CreditCard, ExternalLink, Eye, EyeOff, Info, KeyRound, Loader2, Pencil, Plus, Server, SlidersHorizontal, Sparkles, Trash2, UserPlus, Users, X } from "lucide-react";
 
 import { maskEmail } from "../account";
+import AccountAvatar, { useAccountAvatar } from "./AccountAvatar";
+import { AVATAR_ACCEPT, AVATAR_BUCKET, avatarPath, avatarPathFromUrl, checkAvatarFile, squareAvatarBlob } from "@/lib/avatar";
 import { ComingSoonBadge } from "./ComingSoon";
 import { WhatsAppConnect } from "./WhatsAppConnect";
 import { MCP_SERVERS, type McpServer } from "../mcpServers";
@@ -296,6 +298,10 @@ export default function AccountSettingsModal({
   const [nameDraft, setNameDraft] = useState("");
   const [savingName, setSavingName] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
+  const avatarUrl = useAccountAvatar();
+  const avatarInput = useRef<HTMLInputElement>(null);
+  const [savingAvatar, setSavingAvatar] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
   const [supportCode, setSupportCode] = useState<string | null>(null);
   /* Hidden until asked for, and hidden again whenever the panel is reopened. */
   const [emailRevealed, setEmailRevealed] = useState(false);
@@ -420,6 +426,67 @@ export default function AccountSettingsModal({
     }
     setConfirmingDelete(false);
     onClose();
+  }
+
+  /* A picture is chosen here, shrunk to a small square in the browser, stored
+     under the account's own folder and then named on the account, so it travels
+     with the sign-in the way the name does. The one it replaces is removed
+     afterwards; a failure to remove it only leaves an unused file behind. */
+  async function chooseAvatar(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || !account.id) return;
+    const checked = checkAvatarFile(file);
+    if (!checked.ok) {
+      setAvatarError(checked.message);
+      return;
+    }
+    setSavingAvatar(true);
+    setAvatarError(null);
+    try {
+      const supabase = createSupabaseBrowserClient();
+      const blob = await squareAvatarBlob(file);
+      const path = avatarPath(account.id);
+      const { error: uploadError } = await supabase.storage
+        .from(AVATAR_BUCKET)
+        .upload(path, blob, { contentType: "image/webp", cacheControl: "31536000", upsert: false });
+      if (uploadError) {
+        setAvatarError("That picture could not be uploaded. Try again.");
+        return;
+      }
+      const publicUrl = supabase.storage.from(AVATAR_BUCKET).getPublicUrl(path).data.publicUrl;
+      const { error: saveError } = await supabase.auth.updateUser({ data: { avatar_url: publicUrl } });
+      if (saveError) {
+        await supabase.storage.from(AVATAR_BUCKET).remove([path]);
+        setAvatarError(saveError.message);
+        return;
+      }
+      const previous = avatarPathFromUrl(avatarUrl);
+      if (previous && previous !== path) await supabase.storage.from(AVATAR_BUCKET).remove([previous]);
+    } catch (caught) {
+      setAvatarError(caught instanceof Error ? caught.message : "That picture could not be used. Try another.");
+    } finally {
+      setSavingAvatar(false);
+    }
+  }
+
+  async function removeAvatar() {
+    setSavingAvatar(true);
+    setAvatarError(null);
+    try {
+      const supabase = createSupabaseBrowserClient();
+      const { error } = await supabase.auth.updateUser({ data: { avatar_url: null } });
+      if (error) {
+        setAvatarError(error.message);
+        return;
+      }
+      const previous = avatarPathFromUrl(avatarUrl);
+      if (previous) await supabase.storage.from(AVATAR_BUCKET).remove([previous]);
+    } catch (caught) {
+      setAvatarError(caught instanceof Error ? caught.message : "The picture could not be removed.");
+    } finally {
+      setSavingAvatar(false);
+    }
   }
 
   async function saveName() {
@@ -965,10 +1032,41 @@ export default function AccountSettingsModal({
                         )}
                       </Row>
 
-                      <Row title="Profile picture" description="Your initial, shown in the app. Picture uploads aren't available yet.">
-                        <span className="flex h-10 w-10 items-center justify-center rounded-full bg-purple-600 text-sm font-bold text-white">
-                          {initial}
-                        </span>
+                      <Row title="Profile picture" description="Shown in the header and the menu. A square JPEG, PNG or WebP works best.">
+                        <div className="flex flex-col items-end gap-1.5">
+                          <div className="flex items-center gap-2">
+                            <AccountAvatar url={avatarUrl} initial={initial} className="h-10 w-10 text-sm" />
+                            <input
+                              ref={avatarInput}
+                              type="file"
+                              accept={AVATAR_ACCEPT}
+                              onChange={chooseAvatar}
+                              className="hidden"
+                              aria-label="Choose a profile picture"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => avatarInput.current?.click()}
+                              disabled={savingAvatar || !account.id}
+                              className="flex h-9 items-center gap-2 rounded-lg border border-line/[0.1] bg-layer/[0.04] px-3 text-sm text-ink transition-colors hover:bg-layer/[0.07] disabled:opacity-60"
+                            >
+                              {savingAvatar ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                              {avatarUrl ? "Change" : "Upload"}
+                            </button>
+                            {avatarUrl ? (
+                              <button
+                                type="button"
+                                onClick={removeAvatar}
+                                disabled={savingAvatar}
+                                aria-label="Remove profile picture"
+                                className="flex h-9 w-9 items-center justify-center rounded-lg border border-line/[0.1] bg-layer/[0.04] text-muted transition-colors hover:text-ink disabled:opacity-60"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            ) : null}
+                          </div>
+                          {avatarError ? <p className="max-w-[260px] text-right text-xs text-red-400">{avatarError}</p> : null}
+                        </div>
                       </Row>
 
                       <Row title="Name" description="Your full name, as displayed everywhere">
