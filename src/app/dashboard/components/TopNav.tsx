@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 
 import CreditPill from "./CreditPill";
+import AccountAvatar, { useAccountAvatar } from "./AccountAvatar";
 import Q3DCanvas from "../../Q3DCanvas";
 import { createSupabaseBrowserClient, isSupabaseConfigured } from "@/lib/supabase";
 import { connectGitHubHref } from "@/lib/github/connect-link";
@@ -45,6 +46,7 @@ interface TopNavProps {
 export default function TopNav({ tabs, onUpgradeClick, onAccountSettingsClick, projectName, credits }: TopNavProps) {
   const router = useRouter();
   const [account, setAccount] = useState<{ name: string; email: string }>({ name: "", email: "" });
+  const avatarUrl = useAccountAvatar();
   const [panelOpen, setPanelOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -176,9 +178,9 @@ export default function TopNav({ tabs, onUpgradeClick, onAccountSettingsClick, p
             onClick={() => setPanelOpen((value) => !value)}
             aria-expanded={panelOpen}
             aria-label="Account menu"
-            className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full bg-purple-600 text-sm font-bold text-white transition-transform active:scale-[0.97]"
+            className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full transition-transform active:scale-[0.97]"
           >
-            {initial}
+            <AccountAvatar url={avatarUrl} initial={initial} className="h-[34px] w-[34px] text-sm" />
           </button>
 
           <AnimatePresence>
