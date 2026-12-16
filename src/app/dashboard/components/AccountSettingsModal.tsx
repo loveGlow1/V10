@@ -446,10 +446,12 @@ export default function AccountSettingsModal({
     try {
       const supabase = createSupabaseBrowserClient();
       const blob = await squareAvatarBlob(file);
-      const path = avatarPath(account.id);
+      // The type the browser actually produced: an older Safari quietly makes a
+      // PNG when asked for WebP, and the file must be named and served as what it is.
+      const path = avatarPath(account.id, blob.type);
       const { error: uploadError } = await supabase.storage
         .from(AVATAR_BUCKET)
-        .upload(path, blob, { contentType: "image/webp", cacheControl: "31536000", upsert: false });
+        .upload(path, blob, { contentType: blob.type, cacheControl: "31536000", upsert: false });
       if (uploadError) {
         setAvatarError("That picture could not be uploaded. Try again.");
         return;
@@ -1011,6 +1013,18 @@ export default function AccountSettingsModal({
 
                 {section === "account" && (
                   <>
+                    {/* Outside any Row: Row is declared inside this component, so it
+                        remounts its children on every render, and a file picker
+                        left open while the page re-rendered would lose its input
+                        and never report the choice. */}
+                    <input
+                      ref={avatarInput}
+                      type="file"
+                      accept={AVATAR_ACCEPT}
+                      onChange={chooseAvatar}
+                      className="hidden"
+                      aria-label="Choose a profile picture"
+                    />
                     <div className="divide-y divide-line/[0.06]">
                       <Row title="Email" description="The email address linked to your current account">
                         {account.email ? (
@@ -1036,14 +1050,6 @@ export default function AccountSettingsModal({
                         <div className="flex flex-col items-end gap-1.5">
                           <div className="flex items-center gap-2">
                             <AccountAvatar url={avatarUrl} initial={initial} className="h-10 w-10 text-sm" />
-                            <input
-                              ref={avatarInput}
-                              type="file"
-                              accept={AVATAR_ACCEPT}
-                              onChange={chooseAvatar}
-                              className="hidden"
-                              aria-label="Choose a profile picture"
-                            />
                             <button
                               type="button"
                               onClick={() => avatarInput.current?.click()}

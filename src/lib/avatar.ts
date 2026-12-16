@@ -31,19 +31,28 @@ export function checkAvatarFile(file: { type: string; size: number }): AvatarChe
   return { ok: true };
 }
 
-/** The object path for a person's new picture. */
-export function avatarPath(userId: string, now: number = Date.now()): string {
-  return `${userId}/avatar-${now}.webp`;
+/** The object path for a person's new picture. `type` is what the browser produced. */
+export function avatarPath(userId: string, type: string = "image/webp", now: number = Date.now()): string {
+  const extension = type === "image/png" ? "png" : type === "image/jpeg" ? "jpg" : "webp";
+  return `${userId}/avatar-${now}.${extension}`;
 }
 
 /**
- * The picture address held on the account, or null. Only an https address is
- * used, so a tampered value can never make the app load anything else.
+ * The picture address held on the account, or null. It is the user's own
+ * metadata, which they can edit, so only an address in this project's public
+ * `avatars` bucket is used: a made-up one can never make the app load, or
+ * report to, anything else. (Where the project address is not known, as in an
+ * offline check, any https address is allowed.)
  */
-export function readAvatarUrl(metadata: Record<string, unknown> | null | undefined): string | null {
+export function readAvatarUrl(
+  metadata: Record<string, unknown> | null | undefined,
+  projectUrl: string | undefined = process.env.NEXT_PUBLIC_SUPABASE_URL,
+): string | null {
   const value = metadata?.avatar_url;
-  if (typeof value !== "string") return null;
-  return value.startsWith("https://") ? value : null;
+  if (typeof value !== "string" || !value.startsWith("https://")) return null;
+  if (!projectUrl) return value;
+  const prefix = `${projectUrl.replace(/\/+$/, "")}/storage/v1/object/public/${AVATAR_BUCKET}/`;
+  return value.startsWith(prefix) ? value : null;
 }
 
 /** The storage path behind a public address, so an old picture can be removed. */

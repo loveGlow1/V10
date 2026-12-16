@@ -36,27 +36,35 @@ has(!A.checkAvatarFile({ type: "image/png", size: 9 * 1024 * 1024 }).ok, "a pict
 const big = A.checkAvatarFile({ type: "image/png", size: 9 * 1024 * 1024 });
 has(!big.ok && /8 MB/.test(big.message), "the message names the limit");
 
-has(A.avatarPath("user-1", 1700000000000) === "user-1/avatar-1700000000000.webp", "a picture is stored in the owner's own folder under a fresh name");
-has(A.avatarPath("user-1", 1) !== A.avatarPath("user-1", 2), "a changed picture never reuses a cached address");
+has(A.avatarPath("user-1", "image/webp", 1700000000000) === "user-1/avatar-1700000000000.webp", "a picture is stored in the owner's own folder under a fresh name");
+has(A.avatarPath("user-1", "image/webp", 1) !== A.avatarPath("user-1", "image/webp", 2), "a changed picture never reuses a cached address");
+has(A.avatarPath("u", "image/png", 5) === "u/avatar-5.png" && A.avatarPath("u", "image/jpeg", 5) === "u/avatar-5.jpg", "a file is named for the type the browser really made (older Safari turns WebP into PNG)");
 
 const url = "https://x.supabase.co/storage/v1/object/public/avatars/user-1/avatar-5.webp";
 has(A.readAvatarUrl({ avatar_url: url }) === url, "the account's picture address is read back");
 has(A.readAvatarUrl({ avatar_url: "javascript:alert(1)" }) === null && A.readAvatarUrl({ avatar_url: "http://x/y.png" }) === null, "only an https address is ever shown");
+const project = "https://x.supabase.co";
+has(A.readAvatarUrl({ avatar_url: url }, project) === url, "an address in this project's avatars bucket is shown");
+has(A.readAvatarUrl({ avatar_url: "https://tracker.example/p.png" }, project) === null, "an address anywhere else is never loaded, even though the user can edit their own metadata");
+has(A.readAvatarUrl({ avatar_url: "https://x.supabase.co/storage/v1/object/public/project-assets/a.png" }, project) === null, "nor one in another bucket of the same project");
 has(A.readAvatarUrl({}) === null && A.readAvatarUrl(null) === null && A.readAvatarUrl({ avatar_url: 7 }) === null, "no picture, or a bad value, means the initial is shown");
 has(A.avatarPathFromUrl(url) === "user-1/avatar-5.webp", "the stored file can be found from its address, to remove it");
 has(A.avatarPathFromUrl(`${url}?t=1`) === "user-1/avatar-5.webp", "a query string does not change which file it is");
 has(A.avatarPathFromUrl(null) === null && A.avatarPathFromUrl("https://elsewhere.example/a.png") === null, "an address that is not ours points at no file of ours");
 
 const sql = read("supabase/migrations/20261216120000_profile_pictures.sql");
-has(/'avatars', 'avatars', true, 1048576/.test(sql), "the bucket is public-read with a 1 MB cap");
+has(/'avatars', 'avatars', true, 1048576/.test(sql), "the bucket is public with a 1 MB cap");
+has(!/for select\s*\n?\s*using \(bucket_id = 'avatars'\)/.test(sql) && /for select to authenticated[\s\S]{0,120}auth\.uid\(\)::text/.test(sql), "nobody can list the bucket: a listing would expose every user's id; a person sees only their own folder");
 has(!/svg/i.test(sql), "the bucket does not accept SVG");
-has((sql.match(/\(storage\.foldername\(name\)\)\[1\] = auth\.uid\(\)::text/g) ?? []).length >= 4, "adding, replacing and removing are each limited to the person's own folder");
+has((sql.match(/\(storage\.foldername\(name\)\)\[1\] = auth\.uid\(\)::text/g) ?? []).length >= 5, "seeing, adding, replacing and removing are each limited to the person's own folder");
 has(!/for all|to anon|to public/i.test(sql.replace(/storage\.objects for select/g, "")), "no write is open to anyone signed out");
 
 const settings = read("src/app/dashboard/components/AccountSettingsModal.tsx");
 has(/Profile picture/.test(settings) && !/Picture uploads aren't available yet/.test(settings), "settings offers the upload, not the old 'not available yet' note");
 has(/checkAvatarFile\(file\)/.test(settings) && /squareAvatarBlob\(file\)/.test(settings), "a chosen file is checked and shrunk before it is sent");
 has(/avatar_url: publicUrl/.test(settings) && /avatar_url: null/.test(settings), "a picture can be saved and removed from the account");
+has(/<input\s+ref=\{avatarInput\}/.test(settings) && settings.indexOf("ref={avatarInput}") < settings.indexOf('<Row title="Profile picture"'), "the file input sits outside Row, which remounts its children on every render and would lose a choice made in an open file dialog");
+has(/contentType: blob\.type/.test(settings), "the file is stored as the type it is");
 has(/AccountAvatar/.test(read("src/app/dashboard/components/TopNav.tsx")) && /AccountAvatar/.test(read("src/app/dashboard/components/Sidebar.tsx")), "the header and the drawer both show it");
 has(/USER_UPDATED/.test(read("src/app/dashboard/components/AccountAvatar.tsx")), "a change shows everywhere without a reload");
 
