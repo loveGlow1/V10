@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Repurposed (the separate draft pass was skipped): RE-ROLL a final clip with the seed set by POST /seed/<clip>/<n>.
+# Default is clip B; the previous file is kept as clips/clip_b_prev_<n>.mp4.
 set -euo pipefail
-export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
-python3 "$DR_SRC/make_clips.py" --kind draft --seeds 1,2,3 --only "${DR_ONLY:-b,a,cd}"
+python3 "$DR_SRC/make_clips.py" --kind final --only "${DR_ONLY:-b}" --force

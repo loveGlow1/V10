@@ -31,6 +31,7 @@ def main():
     ap.add_argument("--seeds", default="1")
     ap.add_argument("--only", default="a,b,cd")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--force", action="store_true", help="make a clip again even if its file exists; the old file is kept as clip_x_prev_<n>.mp4")
     a = ap.parse_args()
 
     spec = {c["id"].removeprefix("clip_"): c for c in json.loads((W / "prompts.json").read_text())["clips"]}
@@ -44,6 +45,11 @@ def main():
         for seed in seeds:
             out = W / ("clips/drafts" if a.kind == "draft" else "clips") / (f"clip_{cid}_s{seed}.mp4" if a.kind == "draft" else Path(c["output"]).name)
             out.parent.mkdir(parents=True, exist_ok=True)
+            if a.force and out.is_file():
+                n = 1
+                while (out.parent / f"{out.stem}_prev_{n}.mp4").exists():
+                    n += 1
+                out.rename(out.parent / f"{out.stem}_prev_{n}.mp4")
             cmd = [str(LTX / ".venv/bin/python"), "-m", "ltx_pipelines.distilled",
                    "--transformer-path", str(M / "diffusion_models/ltx-2.5-22b-distilled-transformer-bf16.safetensors"),
                    "--text-encoder-path", str(M / "text_encoders/gemma4-12b-with-proj-ltx-2.5-bf16.safetensors"),
