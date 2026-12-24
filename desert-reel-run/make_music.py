@@ -45,6 +45,9 @@ for seed in spec["seeds"]:
     if not result.success:
         print(f"[music] seed {seed} FAILED: {result.error}", flush=True)
         sys.exit(5)
+    import shutil
     for a in result.audios:
-        print(f"[music] seed {seed} done in {time.time() - t:.0f}s -> {a['path']}", flush=True)
+        dst = W / "out" / f"music_{seed}.wav"
+        shutil.copy(a["path"], dst)
+        print(f"[music] seed {seed} done in {time.time() - t:.0f}s -> {dst.name}", flush=True)
 print("[music] all done", flush=True)
