@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
-# Repurposed (the separate draft pass was skipped): RE-ROLL a final clip with the seed set by POST /seed/<clip>/<n>.
-# Default is clip C+D (the turn-around needs another try); the previous file is kept as clips/clip_cd_prev_<n>.mp4.
+# Two uses of one stage name (the server's list is fixed):
+#  - refs/music_prompt.txt exists:  make candidate music tracks with ACE-Step 1.5 (out/music/s<seed>/*.wav)
+#  - otherwise:                     RE-ROLL a final video clip with the seed from POST /seed/<clip>/<n> (default clip C+D)
 set -euo pipefail
-python3 "$DR_SRC/make_clips.py" --kind final --only "${DR_ONLY:-cd}" --force
+if [ -f "$DR_WORK/refs/music_prompt.txt" ]; then
+  PYTHONPATH="$HOME/ACE-Step-1.5" "$HOME/ACE-Step-1.5/.venv/bin/python" "$DR_SRC/make_music.py"
+else
+  python3 "$DR_SRC/make_clips.py" --kind final --only "${DR_ONLY:-cd}" --force
+fi

@@ -14,6 +14,27 @@ command -v ffmpeg >/dev/null || { say "installing ffmpeg"; sudo -n apt-get insta
 command -v uv >/dev/null || { say "installing uv"; curl -LsSf https://astral.sh/uv/install.sh | sh; }
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 
+if [ -f "$W/refs/music_prompt.txt" ]; then
+  say "PHASE 3: music (ACE-Step 1.5, open source, MIT)"
+  # Room: the video ENVIRONMENT goes (it is rebuilt in a few minutes if ever needed; the video weights stay) and the package cache.
+  rm -rf "$HOME/LTX-2/.venv" "$HOME/.dr_ltx_env_ok" "$HOME/.cache/uv"
+  say "disk after clearing: $(df -h / | tail -1)"
+  [ -d "$HOME/ACE-Step-1.5" ] || git clone -q --depth 1 https://github.com/ACE-Step/ACE-Step-1.5.git "$HOME/ACE-Step-1.5"
+  if [ ! -f "$HOME/.dr_ace_env_ok" ]; then
+    say "building the ACE-Step environment (uv sync)"
+    (cd "$HOME/ACE-Step-1.5" && uv sync -q)
+    "$HOME/ACE-Step-1.5/.venv/bin/python" -c "import torch;x=torch.zeros(1).cuda();print('ace env: torch',torch.__version__,'cuda ok',torch.cuda.get_device_capability(0))"
+    touch "$HOME/.dr_ace_env_ok"
+  fi
+  if [ ! -f "$HOME/.dr_ace_dl_ok" ]; then
+    say "downloading ACE-Step 1.5 (about 10 GB)"
+    HF_HUB_ENABLE_HF_TRANSFER=1 "$HF" download ACE-Step/Ace-Step1.5 --local-dir "$HOME/ACE-Step-1.5/checkpoints" >/dev/null
+    touch "$HOME/.dr_ace_dl_ok"
+  fi
+  say "PHASE 3 READY (music). disk: $(df -h / | tail -1)"
+  exit 0
+fi
+
 if [ -f "$W/images/frame_c.png" ] && [ -f "$W/images/frame_d.png" ]; then
   say "PHASE 2: frames C and D are chosen, so the image model is no longer needed"
   rm -rf "$HOME/models/qwen-edit" "$HOME/venvs/qwen" "$HOME/.dr_qwen_env_ok" "$HOME/.dr_qwen_dl_ok" "$HOME/.cache/huggingface/hub"
