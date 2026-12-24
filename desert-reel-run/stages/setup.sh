@@ -36,6 +36,12 @@ if [ -f "$W/images/frame_c.png" ] && [ -f "$W/images/frame_d.png" ]; then
     cd "$HOME"
     touch "$HOME/.dr_ltx_env_ok"
   fi
+  # A token handed over once, as a file (refs/hf_token.txt): log in with it, then delete the file at once.
+  if [ -f "$W/refs/hf_token.txt" ]; then
+    say "logging in to Hugging Face with the token that was handed over (the file is deleted right after)"
+    "$HF" auth login --token "$(tr -d '[:space:]' < "$W/refs/hf_token.txt")" >/dev/null 2>&1 || say "that token was not accepted"
+    rm -f "$W/refs/hf_token.txt"
+  fi
   if ! "$HF" auth whoami >/dev/null 2>&1; then
     say "NEEDS_HF_LOGIN: run  ~/.local/bin/hf auth login  in the terminal, then start this stage again"; exit 3
   fi
