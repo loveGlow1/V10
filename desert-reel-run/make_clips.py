@@ -44,7 +44,7 @@ def main():
         for seed in seeds:
             out = W / ("clips/drafts" if a.kind == "draft" else "clips") / (f"clip_{cid}_s{seed}.mp4" if a.kind == "draft" else Path(c["output"]).name)
             out.parent.mkdir(parents=True, exist_ok=True)
-            cmd = ["uv", "run", "python", "-m", "ltx_pipelines.distilled",
+            cmd = [str(LTX / ".venv/bin/python"), "-m", "ltx_pipelines.distilled",
                    "--transformer-path", str(M / "diffusion_models/ltx-2.5-22b-distilled-transformer-bf16.safetensors"),
                    "--text-encoder-path", str(M / "text_encoders/gemma4-12b-with-proj-ltx-2.5-bf16.safetensors"),
                    "--video-vae-path", str(M / "vae/ltx-2.5-video-vae-bf16.safetensors"),

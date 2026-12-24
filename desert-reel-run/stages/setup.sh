@@ -20,13 +20,20 @@ if [ -f "$W/images/frame_c.png" ] && [ -f "$W/images/frame_d.png" ]; then
   say "disk after clearing Qwen: $(df -h / | tail -1)"
   [ -d "$HOME/LTX-2" ] || git clone -q --depth 1 https://github.com/Lightricks/LTX-2 "$HOME/LTX-2"
   if [ ! -f "$HOME/.dr_ltx_env_ok" ]; then
-    say "building the LTX environment (uv sync)"
-    (cd "$HOME/LTX-2" && uv sync -q)
-    if ! (cd "$HOME/LTX-2" && uv run python -c "import torch;x=torch.zeros(1).cuda();print('ltx env: torch',torch.__version__,'cuda ok',torch.cuda.get_device_capability(0))"); then
+    # `uv sync` cannot resolve this repo today: it pins the optional natten speed-up to a wheel server (whl.natten.org)
+    # that now answers 404. natten is optional (the VAE falls back to another decoder), so the two packages are
+    # installed straight into their own environment, and the pipeline is run from it (not through `uv run`, which syncs).
+    say "building the LTX environment (the two packages, without the optional natten)"
+    cd "$HOME/LTX-2"
+    [ -x .venv/bin/python ] || uv venv -q --python 3.12 .venv
+    VIRTUAL_ENV="$PWD/.venv" uv pip install -q -e packages/ltx-core -e packages/ltx-pipelines
+    if ! .venv/bin/python -c "import torch;x=torch.zeros(1).cuda();print('ltx env: torch',torch.__version__,'cuda ok',torch.cuda.get_device_capability(0))"; then
       say "this torch has no kernels for this GPU: installing the CUDA 12.8 build into the LTX environment"
-      (cd "$HOME/LTX-2" && uv pip install -q --reinstall torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128)
-      (cd "$HOME/LTX-2" && uv run python -c "import torch;x=torch.zeros(1).cuda();print('ltx env after fix: torch',torch.__version__,'cuda ok')")
+      VIRTUAL_ENV="$PWD/.venv" uv pip install -q --reinstall torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128
+      .venv/bin/python -c "import torch;x=torch.zeros(1).cuda();print('ltx env after fix: torch',torch.__version__,'cuda ok')"
     fi
+    .venv/bin/python -c "import ltx_pipelines.distilled; print('ltx_pipelines imports ok')"
+    cd "$HOME"
     touch "$HOME/.dr_ltx_env_ok"
   fi
   if ! "$HF" auth whoami >/dev/null 2>&1; then
