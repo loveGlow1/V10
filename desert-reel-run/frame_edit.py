@@ -37,6 +37,14 @@ WIDE = (
     "full body visible including his boots, with open space around him. The car stands a few steps behind him, seen from the front three-quarter, only one car and one person. "
     "Keep the desert: gray asphalt, flat dunes, pale blue sky with light golden clouds, warm low sun. Natural phone photo, everything in focus. No text, no logos, no license plate."
 )
+# Frame D came out with one car; the story needs a second, closed gold car beside the first (the clip reveals it).
+ADDCAR = (
+    "Edit image 1. Keep the man (seen from behind, both fists raised, the braid down his back, his outfit) and the open gold car exactly as they are. "
+    "Pull the camera back slightly and add a SECOND gold car parked beside the first, on the left: it is the car in image 2 (the \"16\" grille), seen from the front, fully closed, "
+    "facing the camera, headlights off, the same gold paint as the first car. The open gold car from image 3 stays on the right with its hood and rear body raised. "
+    "Both cars are completely inside the frame, nothing cropped, and they do not merge or share parts. Bright, high-key daylight, a highly luxurious high-end commercial look. "
+    "Gray asphalt, flat desert dunes, pale blue sky with light golden clouds. Natural phone photo, blank license plates, no text."
+)
 PASS2 = (
     "Edit image 1. Keep everything exactly as it is: the pose, the outfit, the car, the background and the light. "
     "Change only the man's face so that it is clearly the exact face in image 2: short curly dark hair with shaved, faded sides, straight heavy brows, broad nose, full lips, thick rounded dark beard, small hoop earrings. "
@@ -52,7 +60,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--id", required=True, choices=["c", "d"])
     ap.add_argument("--n", type=int, default=4)
-    ap.add_argument("--mode", default="single", choices=["single", "twopass", "wide"])
+    ap.add_argument("--mode", default="single", choices=["single", "twopass", "wide", "addcar"])
     ap.add_argument("--steps", type=int, default=40)
     ap.add_argument("--start", type=int, default=1, help="number of the first option (so new options do not overwrite old ones)")
     a = ap.parse_args()
@@ -83,7 +91,9 @@ def main():
     for k in range(a.start, a.start + a.n):
         t = time.time()
         seed = 1000 + k
-        if a.id == "c" and a.mode == "wide":
+        if a.id == "d" and a.mode == "addcar":
+            img = run([load("images/frame_d.png"), load("refs/chiron_3_three_quarter.jpg"), load("images/gold_car_open.jpg")], ADDCAR, seed)
+        elif a.id == "c" and a.mode == "wide":
             img = run([load("images/frame_c.png"), load("images/gold_car_open.jpg"), load("refs/desert_5_face_front.jpg")], WIDE, seed)
         elif a.id == "c" and a.mode == "twopass":
             face, outfit, car, loc = (load(r) for r in refs)
