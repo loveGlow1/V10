@@ -14,7 +14,7 @@ command -v ffmpeg >/dev/null || { say "installing ffmpeg"; sudo -n apt-get insta
 command -v uv >/dev/null || { say "installing uv"; curl -LsSf https://astral.sh/uv/install.sh | sh; }
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 
-if [ -f "$W/refs/music_prompt.txt" ]; then
+if grep -q caption "$W/refs/music_prompt.txt" 2>/dev/null; then
   say "PHASE 3: music (ACE-Step 1.5, open source, MIT)"
   # Room: the video ENVIRONMENT goes (it is rebuilt in a few minutes if ever needed; the video weights stay) and the package cache.
   rm -rf "$HOME/LTX-2/.venv" "$HOME/.dr_ltx_env_ok" "$HOME/.cache/uv"
@@ -37,6 +37,8 @@ fi
 
 if [ -f "$W/images/frame_c.png" ] && [ -f "$W/images/frame_d.png" ]; then
   say "PHASE 2: frames C and D are chosen, so the image model is no longer needed"
+  # the music environment (about 8 GB) goes to make room for the video one; the music weights stay
+  rm -rf "$HOME/ACE-Step-1.5/.venv" "$HOME/.dr_ace_env_ok" "$HOME/.cache/uv"
   rm -rf "$HOME/models/qwen-edit" "$HOME/venvs/qwen" "$HOME/.dr_qwen_env_ok" "$HOME/.dr_qwen_dl_ok" "$HOME/.cache/huggingface/hub"
   say "disk after clearing Qwen: $(df -h / | tail -1)"
   [ -d "$HOME/LTX-2" ] || git clone -q --depth 1 https://github.com/Lightricks/LTX-2 "$HOME/LTX-2"
