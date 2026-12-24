@@ -4,9 +4,12 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 A=${A:-0:2}; B=${B:-1:4}; CD=${CD:-0:7}
+# Clip A starts from the in-car window shot, whose tinted glass makes it dark (41% of its pixels). Lift it a little: "not dark, highly luxurious".
+GRADE_A=${GRADE_A:-eq=gamma=1.28:brightness=0.035:saturation=1.08:contrast=1.04}
 mkdir -p out .parts; : > .parts/list.txt
 part(){ # name start:length
   local f="clips/$1.mp4" s="${2%%:*}" d="${2##*:}" v="scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,setsar=1,format=yuv420p"
+  [ "$1" = clip_a ] && v="scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30,setsar=1,$GRADE_A,format=yuv420p"
   [ -f "$f" ] || { echo "Missing $f" >&2; exit 1; }
   if [ -n "$(ffprobe -v error -select_streams a -show_entries stream=index -of csv=p=0 "$f")" ]; then
     ffmpeg -v error -y -ss "$s" -i "$f" -t "$d" -vf "$v" -af "aresample=48000,apad" -ac 2 -c:v libx264 -crf 16 -c:a aac -b:a 192k ".parts/$1.mp4"
