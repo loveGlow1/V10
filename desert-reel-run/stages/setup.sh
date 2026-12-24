@@ -1,15 +1,52 @@
 #!/usr/bin/env bash
-# Installs both model stacks and downloads the weights. Safe to run again: it resumes.
+# Installs the two model stacks ONE AT A TIME, because this instance's disk (117 GB) cannot hold both.
+#   Phase 1 (no chosen frames yet):  Qwen-Image-Edit-2511 environment + weights, for frames C and D.
+#   Phase 2 (frames C and D chosen): deletes Qwen to free the room, then LTX-2.5 environment + weights, for the clips.
+# Safe to run again: downloads resume.
 set -euo pipefail
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+W="${DR_WORK:-$HOME/desert-reel}"
 say(){ echo "[setup] $(date -u +%T) $*"; }
+HF="$HOME/.local/bin/hf"; [ -x "$HF" ] || HF="$HOME/venvs/qwen/bin/hf"
 say "GPU:  $(nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader)"
-say "disk: $(df -h "$HOME" | tail -1)"
+say "disk: $(df -h / | tail -1)"
 command -v ffmpeg >/dev/null || { say "installing ffmpeg"; sudo -n apt-get install -y -qq ffmpeg >/dev/null; }
 command -v uv >/dev/null || { say "installing uv"; curl -LsSf https://astral.sh/uv/install.sh | sh; }
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 
-# 1. Image editing: Qwen-Image-Edit-2511 (needs diffusers from git, per its model card)
+if [ -f "$W/images/frame_c.png" ] && [ -f "$W/images/frame_d.png" ]; then
+  say "PHASE 2: frames C and D are chosen, so the image model is no longer needed"
+  rm -rf "$HOME/models/qwen-edit" "$HOME/venvs/qwen" "$HOME/.dr_qwen_env_ok" "$HOME/.dr_qwen_dl_ok" "$HOME/.cache/huggingface/hub"
+  say "disk after clearing Qwen: $(df -h / | tail -1)"
+  [ -d "$HOME/LTX-2" ] || git clone -q --depth 1 https://github.com/Lightricks/LTX-2 "$HOME/LTX-2"
+  if [ ! -f "$HOME/.dr_ltx_env_ok" ]; then
+    say "building the LTX environment (uv sync)"
+    (cd "$HOME/LTX-2" && uv sync -q)
+    if ! (cd "$HOME/LTX-2" && uv run python -c "import torch;x=torch.zeros(1).cuda();print('ltx env: torch',torch.__version__,'cuda ok',torch.cuda.get_device_capability(0))"); then
+      say "this torch has no kernels for this GPU: installing the CUDA 12.8 build into the LTX environment"
+      (cd "$HOME/LTX-2" && uv pip install -q --reinstall torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128)
+      (cd "$HOME/LTX-2" && uv run python -c "import torch;x=torch.zeros(1).cuda();print('ltx env after fix: torch',torch.__version__,'cuda ok')")
+    fi
+    touch "$HOME/.dr_ltx_env_ok"
+  fi
+  if ! "$HF" auth whoami >/dev/null 2>&1; then
+    say "NEEDS_HF_LOGIN: run  ~/.local/bin/hf auth login  in the terminal, then start this stage again"; exit 3
+  fi
+  if [ ! -f "$HOME/.dr_ltx_dl_ok" ]; then
+    say "downloading LTX-2.5 (about 71 GB)"
+    HF_HUB_ENABLE_HF_TRANSFER=1 "$HF" download Lightricks/LTX-2.5 \
+      diffusion_models/ltx-2.5-22b-distilled-transformer-bf16.safetensors \
+      text_encoders/gemma4-12b-with-proj-ltx-2.5-bf16.safetensors \
+      vae/ltx-2.5-video-vae-bf16.safetensors vae/ltx-2.5-audio-vae-bf16.safetensors \
+      latent_upscale_models/ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0.safetensors \
+      --local-dir "$HOME/models/ltx-2.5" >/dev/null
+    touch "$HOME/.dr_ltx_dl_ok"
+  fi
+  say "PHASE 2 READY (LTX-2.5). disk: $(df -h / | tail -1)"
+  exit 0
+fi
+
+say "PHASE 1: Qwen-Image-Edit-2511 for the frames"
 if [ ! -f "$HOME/.dr_qwen_env_ok" ]; then
   say "building the Qwen environment"
   [ -x "$HOME/venvs/qwen/bin/python" ] || uv venv -q --python 3.12 "$HOME/venvs/qwen"
@@ -18,41 +55,9 @@ if [ ! -f "$HOME/.dr_qwen_env_ok" ]; then
   "$HOME/venvs/qwen/bin/python" -c "import torch;x=torch.zeros(1).cuda();print('qwen env: torch',torch.__version__,'cuda ok on',torch.cuda.get_device_name(0),torch.cuda.get_device_capability(0))"
   touch "$HOME/.dr_qwen_env_ok"
 fi
-HF="$HOME/venvs/qwen/bin/hf"
-if [ ! -f "$HOME/models/qwen-edit/model_index.json" ] || [ ! -f "$HOME/.dr_qwen_dl_ok" ]; then
-  say "downloading Qwen-Image-Edit-2511"
+if [ ! -f "$HOME/.dr_qwen_dl_ok" ]; then
+  say "downloading Qwen-Image-Edit-2511 (about 57 GB)"
   HF_HUB_ENABLE_HF_TRANSFER=1 "$HF" download Qwen/Qwen-Image-Edit-2511 --local-dir "$HOME/models/qwen-edit" >/dev/null
   touch "$HOME/.dr_qwen_dl_ok"
 fi
-say "Qwen-Image-Edit ready ($(du -sh "$HOME/models/qwen-edit" | cut -f1))"
-
-# 2. Video: LTX-2.5 through its own pipelines package
-[ -d "$HOME/LTX-2" ] || git clone -q --depth 1 https://github.com/Lightricks/LTX-2 "$HOME/LTX-2"
-if [ ! -f "$HOME/.dr_ltx_env_ok" ]; then
-  say "building the LTX environment (uv sync)"
-  (cd "$HOME/LTX-2" && uv sync -q)
-  if ! (cd "$HOME/LTX-2" && uv run python -c "import torch;x=torch.zeros(1).cuda();print('ltx env: torch',torch.__version__,'cuda ok',torch.cuda.get_device_capability(0))"); then
-    say "this torch has no kernels for this GPU: installing the CUDA 12.8 build into the LTX environment"
-    (cd "$HOME/LTX-2" && uv pip install -q --reinstall torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128)
-    (cd "$HOME/LTX-2" && uv run python -c "import torch;x=torch.zeros(1).cuda();print('ltx env after fix: torch',torch.__version__,'cuda ok')")
-  fi
-  touch "$HOME/.dr_ltx_env_ok"
-fi
-
-# 3. LTX-2.5 weights are gated: they need the owner's Hugging Face login and accepted terms
-if ! "$HF" auth whoami >/dev/null 2>&1; then
-  say "NEEDS_HF_LOGIN: run  ~/.local/bin/hf auth login  in the terminal, accept the terms at https://huggingface.co/Lightricks/LTX-2.5 , then start this stage again"
-  exit 3
-fi
-if [ ! -f "$HOME/.dr_ltx_dl_ok" ]; then
-  say "downloading LTX-2.5 (about 72 GB)"
-  HF_HUB_ENABLE_HF_TRANSFER=1 "$HF" download Lightricks/LTX-2.5 \
-    diffusion_models/ltx-2.5-22b-distilled-transformer-bf16.safetensors \
-    text_encoders/gemma4-12b-with-proj-ltx-2.5-bf16.safetensors \
-    vae/ltx-2.5-video-vae-bf16.safetensors \
-    vae/ltx-2.5-audio-vae-bf16.safetensors \
-    latent_upscale_models/ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0.safetensors \
-    --local-dir "$HOME/models/ltx-2.5" >/dev/null
-  touch "$HOME/.dr_ltx_dl_ok"
-fi
-say "ALL READY. disk: $(df -h "$HOME" | tail -1)"
+say "PHASE 1 READY (Qwen-Image-Edit, $(du -sh "$HOME/models/qwen-edit" | cut -f1)). disk: $(df -h / | tail -1)"
