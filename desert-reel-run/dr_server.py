@@ -5,6 +5,8 @@ It is not a shell. It can only: report status and logs, serve the finished files
 images and JSON, record a choice, and start one of a FIXED list of stages (stages/*.sh, which come
 from the repository checkout, never from an upload). Every call needs the run's token.
 """
+from __future__ import annotations
+
 import hmac
 import json
 import os
