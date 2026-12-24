@@ -19,5 +19,5 @@ part(){ # name start:length
   echo "file '$1.mp4'" >> .parts/list.txt
 }
 part clip_a "$A"; part clip_b "$B"; part clip_cd "$CD"
-ffmpeg -v error -y -f concat -safe 0 -i .parts/list.txt -c:v libx264 -crf 17 -preset slow -pix_fmt yuv420p -c:a aac -b:a 192k -movflags +faststart out/final.mp4
+ffmpeg -v error -y -f concat -safe 0 -i .parts/list.txt -c:v libx264 -crf 17 -preset slow -pix_fmt yuv420p -af "loudnorm=I=-16:TP=-1.5:LRA=11" -c:a aac -b:a 192k -ar 48000 -movflags +faststart out/final.mp4
 ffprobe -v error -show_entries format=duration:stream=codec_type,width,height,r_frame_rate -of compact out/final.mp4
