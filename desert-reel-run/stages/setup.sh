@@ -35,7 +35,13 @@ if grep -q caption "$W/refs/music_prompt.txt" 2>/dev/null; then
   exit 0
 fi
 
-if [ -f "$W/images/frame_c.png" ] && [ -f "$W/images/frame_d.png" ]; then
+PH=$(cat "$W/refs/ch_phase.txt" 2>/dev/null || true)
+if [ "$PH" = "frames" ]; then
+  say "CHAMPAGNE PHASE: frames. Clearing the video weights and the music environment to make room for Qwen"
+  rm -rf "$HOME/models/ltx-2.5" "$HOME/.dr_ltx_dl_ok" "$HOME/LTX-2/.venv" "$HOME/.dr_ltx_env_ok" "$HOME/ACE-Step-1.5/.venv" "$HOME/.dr_ace_env_ok" "$HOME/.cache/uv"
+  say "disk: $(df -h / | tail -1)"
+fi
+if [ "$PH" = "clips" ] || { [ -z "$PH" ] && [ -f "$W/images/frame_c.png" ] && [ -f "$W/images/frame_d.png" ]; }; then
   say "PHASE 2: frames C and D are chosen, so the image model is no longer needed"
   # the music environment (about 8 GB) goes to make room for the video one; the music weights stay
   rm -rf "$HOME/ACE-Step-1.5/.venv" "$HOME/.dr_ace_env_ok" "$HOME/.cache/uv"
