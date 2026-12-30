@@ -10,6 +10,27 @@ import time
 from pathlib import Path
 
 W = Path(os.environ["DR_WORK"])
+
+
+def patch_attention():
+    """This GPU has no flash-attn build: make Wan's flash_attention() use PyTorch's built-in attention instead (same maths, no padding mask for batch 1)."""
+    f = Path.home() / "Wan2.2/wan/modules/attention.py"
+    s = f.read_text()
+    if "DW_SDPA_FALLBACK" in s:
+        return
+    marker = "    half_dtypes = (torch.float16, torch.bfloat16)\n    assert dtype in half_dtypes\n"
+    assert s.count(marker) == 1, "attention.py changed upstream"
+    fallback = (
+        "    # DW_SDPA_FALLBACK\n"
+        "    if not (FLASH_ATTN_2_AVAILABLE or FLASH_ATTN_3_AVAILABLE):\n"
+        "        _q, _k, _v = (x.transpose(1, 2).to(dtype) for x in (q, k, v))\n"
+        "        _o = torch.nn.functional.scaled_dot_product_attention(_q, _k, _v, attn_mask=None, is_causal=causal, dropout_p=dropout_p, scale=softmax_scale)\n"
+        "        return _o.transpose(1, 2).contiguous().type(q.dtype)\n"
+    )
+    f.write_text(s.replace(marker, fallback + marker))
+    print("[dw_s2v] patched Wan attention to use PyTorch attention", flush=True)
+
+
 HOME = Path.home()
 job = json.loads((W / "refs/dw_job.json").read_text())["s2v"]
 n = int(job["shot"])
@@ -34,6 +55,7 @@ cmd = [str(HOME / "venvs/wan/bin/python"), "generate.py", "--task", "s2v-14B", "
        "--base_seed", str(job.get("seed", 1)), "--save_file", str(out)]
 if job.get("num_clip"):
     cmd += ["--num_clip", str(job["num_clip"])]
+patch_attention()
 print(f"[dw_s2v] shot {n} {res} {size} voice {job['voice']}", flush=True)
 t = time.time()
 r = subprocess.run(cmd, cwd=str(HOME / "Wan2.2"))
