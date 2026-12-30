@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
+if grep -q '"voice"' "$DR_WORK/refs/dw_job.json" 2>/dev/null; then
+  "$HOME/venvs/wan/bin/python" "$DR_SRC/dewlo/voice.py"; exit 0
+fi
 if grep -q '"frames"' "$DR_WORK/refs/ch_job.json" 2>/dev/null; then
   "$HOME/venvs/qwen/bin/python" "$DR_SRC/champagne/ch_frames.py"; exit 0
 fi

@@ -36,6 +36,7 @@ if grep -q caption "$W/refs/music_prompt.txt" 2>/dev/null; then
 fi
 
 PH=$(cat "$W/refs/ch_phase.txt" 2>/dev/null || true)
+if [ "$PH" = "dewlo" ]; then bash "$DR_SRC/dewlo/setup_dewlo.sh"; exit 0; fi
 if [ "$PH" = "frames" ]; then
   say "CHAMPAGNE PHASE: frames. Clearing the video weights and the music environment to make room for Qwen"
   rm -rf "$HOME/models/ltx-2.5" "$HOME/.dr_ltx_dl_ok" "$HOME/LTX-2/.venv" "$HOME/.dr_ltx_env_ok" "$HOME/ACE-Step-1.5/.venv" "$HOME/.dr_ace_env_ok" "$HOME/.cache/uv"
