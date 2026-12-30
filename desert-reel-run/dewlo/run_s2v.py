@@ -33,7 +33,6 @@ def patch_attention():
 
 HOME = Path.home()
 job = json.loads((W / "refs/dw_job.json").read_text())["s2v"]
-n = int(job["shot"])
 res = job.get("res", "test")
 size = "480*832" if res == "test" else "720*1280"
 ACTION = {
@@ -43,23 +42,28 @@ ACTION = {
 }
 CHAR = ("A 27-year-old Ghanaian woman with deep brown skin, short natural coily hair, small gold hoop earrings and a plain cream t-shirt, in a bright white-tiled bathroom. "
         "Photorealistic, shot on a phone front camera, natural window light, real skin texture, casual UGC look, waist-up, vertical 9:16. ")
-prompt = CHAR + ACTION[n] + " Natural small head movements and expressions, mouth in sync with the speech. Her face, hands and the bottle stay stable and undistorted."
-img = next((W / "refs" / f"dw_shot{n}{e}" for e in (".png", ".jpg", ".jpeg") if (W / "refs" / f"dw_shot{n}{e}").is_file()), None)
-audio = W / "out/dewlo/voice" / f"{job['voice']}_shot{n}.wav"
-if img is None or not audio.is_file():
-    sys.exit(f"missing input: image={img} audio={audio}")
-out = W / "clips" / f"dw_shot{n}_{res}.mp4"
-(W / "clips").mkdir(exist_ok=True)
-cmd = [str(HOME / "venvs/wan/bin/python"), "generate.py", "--task", "s2v-14B", "--size", size, "--ckpt_dir", str(HOME / "models/wan-s2v"),
-       "--offload_model", "True", "--convert_model_dtype", "--prompt", prompt, "--image", str(img), "--audio", str(audio),
-       "--base_seed", str(job.get("seed", 1)), "--save_file", str(out)]
-if job.get("num_clip"):
-    cmd += ["--num_clip", str(job["num_clip"])]
-patch_attention()
-print(f"[dw_s2v] shot {n} {res} {size} voice {job['voice']}", flush=True)
-t = time.time()
-r = subprocess.run(cmd, cwd=str(HOME / "Wan2.2"))
-if r.returncode != 0 or not out.is_file():
-    print(f"[dw_s2v] FAILED exit {r.returncode}", flush=True)
-    sys.exit(r.returncode or 5)
-print(f"[dw_s2v] done in {time.time() - t:.0f}s -> {out.name}", flush=True)
+def run(n):
+    prompt = CHAR + ACTION[n] + " Natural small head movements and expressions, mouth in sync with the speech. Her face, hands and the bottle stay stable and undistorted."
+    img = next((W / "refs" / f"dw_shot{n}{e}" for e in (".png", ".jpg", ".jpeg") if (W / "refs" / f"dw_shot{n}{e}").is_file()), None)
+    audio = W / "out/dewlo/voice" / f"{job['voice']}_shot{n}.wav"
+    if img is None or not audio.is_file():
+        sys.exit(f"missing input: image={img} audio={audio}")
+    out = W / "clips" / f"dw_shot{n}_{res}.mp4"
+    (W / "clips").mkdir(exist_ok=True)
+    cmd = [str(HOME / "venvs/wan/bin/python"), "generate.py", "--task", "s2v-14B", "--size", size, "--ckpt_dir", str(HOME / "models/wan-s2v"),
+           "--offload_model", "True", "--convert_model_dtype", "--prompt", prompt, "--image", str(img), "--audio", str(audio),
+           "--base_seed", str(job.get("seed", 1)), "--save_file", str(out)]
+    if job.get("num_clip"):
+        cmd += ["--num_clip", str(job["num_clip"])]
+    patch_attention()
+    print(f"[dw_s2v] shot {n} {res} {size} voice {job['voice']}", flush=True)
+    t = time.time()
+    r = subprocess.run(cmd, cwd=str(HOME / "Wan2.2"))
+    if r.returncode != 0 or not out.is_file():
+        print(f"[dw_s2v] FAILED exit {r.returncode}", flush=True)
+        sys.exit(r.returncode or 5)
+    print(f"[dw_s2v] done in {time.time() - t:.0f}s -> {out.name}", flush=True)
+
+
+for _n in ([int(job["shot"])] if "shot" in job else [int(x) for x in job["shots"]]):
+    run(_n)
