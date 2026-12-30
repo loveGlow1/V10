@@ -6,6 +6,20 @@ from pathlib import Path
 
 import numpy as np
 import soundfile as sf
+import subprocess
+import sys
+
+try:
+    import spacy
+    spacy.load("en_core_web_sm")
+except Exception:
+    import spacy
+    v = ".".join(spacy.__version__.split(".")[:2])
+    ver = {"3.7": "3.7.1", "3.8": "3.8.0"}.get(v, v + ".0")
+    url = f"https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-{ver}/en_core_web_sm-{ver}-py3-none-any.whl"
+    print("[voice] installing the English text model", url, flush=True)
+    env = dict(os.environ, VIRTUAL_ENV=str(Path.home() / "venvs/wan"))
+    subprocess.run([str(Path.home() / ".local/bin/uv"), "pip", "install", "-q", url], check=True, env=env)
 from kokoro import KPipeline
 
 W = Path(os.environ["DR_WORK"])
